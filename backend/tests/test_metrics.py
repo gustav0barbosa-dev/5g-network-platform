@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.modules.metrics.models import NetworkMetric
+from app.modules.simulations.models import SimulationRun
 
 URL = "/api/v1/metrics"
 START = datetime(2026, 12, 16, 10, tzinfo=UTC)
@@ -86,6 +87,62 @@ def test_invalid_parameters(client, cell_id, params):
     response = client.get(URL, params={"cell_id": cell_id, **params})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+@pytest.fixture
+def runs(session, cells) -> list[str]:
+    """Duas simulacoes com as mesmas celulas e instantes, alem de uma medicao sem simulacao."""
+    simulations = [SimulationRun(scenario=name, parameters={}, started_at=START) for name in ("a", "b")]
+    session.add_all(simulations)
+    session.flush()
+    for run_id in (simulations[0].id, simulations[1].id, None):
+        for cell in cells:
+            for minute in range(3 if run_id else 1):
+                session.add(
+                    NetworkMetric(
+                        event_id=uuid.uuid4(),
+                        cell_id=uuid.UUID(cell),
+                        timestamp=START + timedelta(minutes=minute),
+                        source="simulator" if run_id else "batch",
+                        schema_version="1.0",
+                        simulation_run_id=run_id,
+                        availability=0,
+                    )
+                )
+    session.commit()
+    return [str(run.id) for run in simulations]
+
+
+def test_filter_by_simulation(client, cells, runs):
+    def get(**params) -> list[tuple]:
+        response = client.get(URL, params={"cell_id": cells[0], **params})
+        assert response.status_code == 200, response.text
+        return [(item["timestamp"][14:16], item["simulation_run_id"]) for item in response.json()]
+
+    for run in runs:
+        assert get(simulation_run_id=run) == [("00", run), ("01", run), ("02", run)]
+    assert get(simulation_run_id=runs[0], start="2026-12-16T10:01:00Z", limit=1) == [("01", runs[0])]
+    assert get(simulation_run_id=runs[0], limit=1, offset=2) == [("02", runs[0])]
+
+    # Sem o filtro, continuam vindo todas as origens.
+    everything = get()
+    assert len(everything) == 7
+    assert {run for _, run in everything} == {*runs, None}
+
+
+def test_simulation_without_metrics_for_the_cell_is_empty(client, cells, session):
+    run = SimulationRun(scenario="vazia", parameters={}, started_at=START)
+    session.add(run)
+    session.commit()
+    response = client.get(URL, params={"cell_id": cells[0], "simulation_run_id": str(run.id)})
+    assert (response.status_code, response.json()) == (200, [])
+
+
+def test_unknown_or_invalid_simulation(client, cells):
+    response = client.get(URL, params={"cell_id": cells[0], "simulation_run_id": str(uuid.uuid4())})
+    assert response.status_code == 404
+    assert "Simulação" in response.json()["error"]["message"]
+    assert client.get(URL, params={"cell_id": cells[0], "simulation_run_id": "x"}).status_code == 422
 
 
 def test_cell_is_required(client):
