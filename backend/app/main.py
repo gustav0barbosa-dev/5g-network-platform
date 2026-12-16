@@ -1,29 +1,27 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import health
+from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging
+
+configure_logging(settings.LOG_LEVEL)
 
 app = FastAPI(
-    title="5G Analytics Service",
-    description="Detecção de anomalias e previsão de demanda com ML para a plataforma 5G",
+    title="Network Intelligence API",
+    description="5G Network Monitoring, Anomaly Detection & Risk Intelligence",
     version="0.1.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-
-@app.get("/health")
-def health_check():
-    return {"status": "UP", "service": "analytics-service"}
-
-
-# Routers de domínio serão registrados aqui conforme forem implementados, e.g.:
-# from app.api import anomalies, predictions
-# app.include_router(anomalies.router, prefix="/api/v1/anomalies", tags=["anomalies"])
-# app.include_router(predictions.router, prefix="/api/v1/predictions", tags=["predictions"])
+register_error_handlers(app)
+app.include_router(health.router)
+app.include_router(api_router)

@@ -1,0 +1,16 @@
+from sqlalchemy import inspect
+
+from alembic import command
+from app.infrastructure.database.session import engine
+
+
+def test_migrations_match_models(alembic_config, migrated_database):
+    # Falha se alguem alterar um modelo sem criar a migracao correspondente.
+    command.check(alembic_config)
+
+
+def test_migrations_are_reversible(alembic_config, migrated_database):
+    command.downgrade(alembic_config, "base")
+    assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
+    command.upgrade(alembic_config, "head")
+    assert {"regions", "cells"} <= set(inspect(engine).get_table_names())

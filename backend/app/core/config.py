@@ -1,17 +1,17 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = "analytics-service"
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    APP_NAME: str = "network-intelligence-backend"
     ENVIRONMENT: str = "local"
+    LOG_LEVEL: str = "INFO"
 
-    DATABASE_URL: str = "postgresql://platform5g:platform5g@localhost:5432/platform5g"
-    KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
-
+    DATABASE_URL: str = (
+        "postgresql+psycopg://network_intelligence:network_intelligence@localhost:5432/network_intelligence"
+    )
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
-
-    class Config:
-        env_file = ".env"
 
 
 settings = Settings()
