@@ -7,10 +7,12 @@ from itertools import batched
 from typing import Any, BinaryIO
 
 from pydantic import ValidationError
-from sqlalchemy import String, Uuid, any_, insert, literal, select
+from sqlalchemy import String, Uuid, any_, func, insert, literal, select
+from sqlalchemy import column as sql_column
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.dml import ReturningInsert
 
 from app.core.config import settings
 from app.core.errors import InvalidFileError, NotFoundError, PayloadTooLargeError
@@ -184,13 +186,27 @@ def _insert_metrics(session: Session, batch_id: uuid.UUID, metrics: list[dict[st
     # Mesma ordem em todas as importacoes: sem isso, duas simultaneas com dados em comum entram em deadlock.
     # A ordenacao e estavel: entre repeticoes da mesma medicao no arquivo, continua valendo a primeira.
     metrics = sorted(metrics, key=_measurement_key)
-    table = NetworkMetric.__table__
-    statement = pg_insert(table).on_conflict_do_nothing().returning(table.c.event_id)
     accepted = 0
     for chunk in batched(metrics, INSERT_CHUNK_SIZE):
-        values = [{**metric, "ingestion_batch_id": batch_id} for metric in chunk]
-        accepted += len(session.execute(statement, values).all())
+        rows = [{**metric, "id": uuid.uuid4(), "ingestion_batch_id": batch_id} for metric in chunk]
+        accepted += len(session.execute(_insert_from_arrays(rows)).all())
     return accepted
+
+
+def _insert_from_arrays(rows: list[dict[str, Any]]) -> ReturningInsert:
+    """Envia um array por coluna, e nao um parametro por valor: cerca de 18 parametros em vez de 18 mil."""
+    table = NetworkMetric.__table__
+    columns = [table.c[name] for name in rows[0]]
+    arrays = [literal([row[column.name] for row in rows], ARRAY(column.type)) for column in columns]
+    source = (
+        func.unnest(*arrays).table_valued(*[sql_column(c.name, c.type) for c in columns]).render_derived()
+    )
+    return (
+        pg_insert(table)
+        .from_select(columns, select(source), include_defaults=False)
+        .on_conflict_do_nothing()
+        .returning(table.c.event_id)
+    )
 
 
 def _measurement_key(metric: dict[str, Any]) -> tuple:
