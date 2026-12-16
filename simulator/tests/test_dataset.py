@@ -219,6 +219,7 @@ def test_shipped_configurations_are_valid(path):
         "normal": set(),
         "backhaul": {"backhaul_degradation"},
         "mixed": {"congestion", "interference", "outage", "backhaul_degradation"},
+        "development": {"congestion", "interference", "outage", "backhaul_degradation"},
         "holdout": {"congestion", "interference", "outage", "backhaul_degradation"},
     }
     assert types == expected.get(path.stem, {path.stem})

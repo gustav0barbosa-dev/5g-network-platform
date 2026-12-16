@@ -53,3 +53,7 @@ docker-compose.override.yml
 
 # Dados gerados pelo simulador
 simulator/output/
+
+# Modelos treinados e resultados do analytics
+analytics/artifacts/
+analytics/output/
