@@ -17,6 +17,7 @@ def test_migrations_are_reversible(alembic_config, migrated_database):
         "regions",
         "cells",
         "simulation_runs",
+        "simulation_events",
         "network_metrics",
         "ingestion_batches",
         "ingestion_rejections",

@@ -96,7 +96,7 @@ def test_delete_cell_with_metrics_is_conflict(client, cell, session):
     assert response.status_code == 409
     assert response.json()["error"] == {
         "code": "conflict",
-        "message": "Célula CELL-001 tem métricas registradas e não pode ser excluída",
+        "message": "Célula CELL-001 tem métricas ou eventos de simulação e não pode ser excluída",
         "details": [],
     }
     assert client.get(f"{URL}/{cell['id']}").status_code == 200

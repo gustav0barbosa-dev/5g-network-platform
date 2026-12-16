@@ -7,7 +7,7 @@ from itertools import batched
 from typing import Any, BinaryIO
 
 from pydantic import ValidationError
-from sqlalchemy import String, Uuid, any_, func, insert, literal, select
+from sqlalchemy import Uuid, any_, func, insert, literal, select
 from sqlalchemy import column as sql_column
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -16,7 +16,7 @@ from sqlalchemy.sql.dml import ReturningInsert
 
 from app.core.config import settings
 from app.core.errors import InvalidFileError, NotFoundError, PayloadTooLargeError
-from app.modules.cells.models import Cell
+from app.modules.cells.service import find_cell_ids
 from app.modules.ingestions.models import IngestionBatch, IngestionRejection
 from app.modules.ingestions.reader import Row, read_rows
 from app.modules.metrics.contracts import MetricSource, NetworkMetricEvent
@@ -147,7 +147,7 @@ def _derive_event_id(event: NetworkMetricEvent) -> uuid.UUID:
 def _resolve_references(
     session: Session, events: list[tuple[int, NetworkMetricEvent]], rows: list[Row]
 ) -> tuple[list[dict[str, Any]], list[Rejection]]:
-    cell_ids = _find_cells(session, {event.cell_code for _, event in events})
+    cell_ids = find_cell_ids(session, {event.cell_code for _, event in events})
     run_ids = _find_simulation_runs(
         session, {event.simulation_run_id for _, event in events if event.simulation_run_id}
     )
@@ -169,12 +169,6 @@ def _resolve_references(
         if found:
             metrics.append({**event.model_dump(exclude={"cell_code"}), "cell_id": cell_ids[event.cell_code]})
     return metrics, rejections
-
-
-# ANY(array) em vez de IN: um unico parametro, sem esbarrar no limite de 65.535 por consulta.
-def _find_cells(session: Session, codes: Iterable[str]) -> dict[str, uuid.UUID]:
-    query = select(Cell.cell_code, Cell.id).where(Cell.cell_code == any_(literal(list(codes), ARRAY(String))))
-    return {code: cell_id for code, cell_id in session.execute(query)}
 
 
 def _find_simulation_runs(session: Session, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:

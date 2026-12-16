@@ -1,7 +1,8 @@
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import String, any_, func, literal, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -39,6 +40,13 @@ def get_cell_by_code(session: Session, cell_code: str) -> Cell:
     if cell is None:
         raise NotFoundError(f"Célula não encontrada: {cell_code}")
     return cell
+
+
+def find_cell_ids(session: Session, codes: Iterable[str]) -> dict[str, uuid.UUID]:
+    """Codigo -> id das celulas que existem, em uma unica consulta."""
+    # ANY(array) em vez de IN: um unico parametro, sem esbarrar no limite de 65.535 por consulta.
+    query = select(Cell.cell_code, Cell.id).where(Cell.cell_code == any_(literal(list(codes), ARRAY(String))))
+    return {code: cell_id for code, cell_id in session.execute(query)}
 
 
 def get_stats(session: Session) -> CellStats:
@@ -83,7 +91,7 @@ def delete_cell(session: Session, cell_id: uuid.UUID) -> None:
         session.rollback()
         if getattr(exc.orig, "sqlstate", None) == "23503":  # foreign_key_violation
             raise ConflictError(
-                f"Célula {cell.cell_code} tem métricas registradas e não pode ser excluída"
+                f"Célula {cell.cell_code} tem métricas ou eventos de simulação e não pode ser excluída"
             ) from exc
         raise
 
