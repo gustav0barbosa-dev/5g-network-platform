@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from network_simulator.config import EventType, SimulationConfig
+from network_simulator.disturbances import CellDisturbances, DisturbanceType
 from network_simulator.events import Event
 from network_simulator.streams import ar1, stream
 
@@ -27,6 +28,7 @@ DECIMALS = {
 
 RAMP = 0.25  # fracao do evento gasta na subida, e outra igual na descida
 CONGESTION_DEMAND = 0.8
+SURGE_LIMIT = 0.72  # um aumento normal de trafego, sozinho, nao leva a celula alem desta demanda
 HIGH_LOAD = 0.8  # ocupacao a partir da qual as filas crescem
 
 
@@ -96,7 +98,11 @@ class Clock:
 
 
 def simulate(
-    config: SimulationConfig, profile: CellProfile, clock: Clock, events: Iterable[Event] = ()
+    config: SimulationConfig,
+    profile: CellProfile,
+    clock: Clock,
+    events: Iterable[Event] = (),
+    disturbances: CellDisturbances | None = None,
 ) -> dict[str, np.ndarray]:
     """Series dos indicadores de uma celula; NaN representa nulo.
 
@@ -119,8 +125,14 @@ def simulate(
         rng = stream(config.seed, profile.cell_code, f"noise:{purpose}")
         return ar1(rng, config.steps, config.interval_minutes, memory_minutes)
 
+    def disturbance(kind: DisturbanceType) -> np.ndarray:
+        return disturbances.effect(kind) if disturbances else np.zeros(config.steps)
+
     demand = profile.mean_load * _traffic_shape(clock.week_hour, profile.peak_shift)
     demand = demand * np.exp(0.12 * noise("demand", 90))
+    demand = demand + np.minimum(
+        disturbance(DisturbanceType.TRAFFIC_SURGE), np.maximum(0, SURGE_LIMIT - demand)
+    )
     # Ao contrario de um aumento de trafego, o congestionamento sobrecarrega a celula em qualquer horario.
     demand = demand + congestion_envelope * np.maximum(0, CONGESTION_DEMAND - demand) + 0.35 * congestion
 
@@ -132,6 +144,7 @@ def simulate(
     fading = 1.5 * noise("rsrp", 240)
     rsrp = profile.rsrp + fading
     sinr = profile.sinr + 0.4 * fading + 1.2 * noise("sinr", 60) - 4 * occupancy**2 - 9 * interference
+    sinr = sinr - disturbance(DisturbanceType.SINR_DIP)
 
     quality = _spectral_efficiency(sinr)
     available = (1 - 0.85 * occupancy**2) * (1 - 0.4 * backhaul)
@@ -139,11 +152,11 @@ def simulate(
     throughput_ul = profile.peak_ul * quality**0.8 * available * np.exp(0.06 * noise("throughput_ul", 30))
 
     latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2 + 16 * backhaul
-    latency = latency * np.exp(0.06 * noise("latency", 30))
+    latency = latency * np.exp(0.06 * noise("latency", 30)) + disturbance(DisturbanceType.LATENCY_SPIKE)
 
     loss = profile.base_loss * (1 + occupancy) + 3 * overload**2 + 2.5 / (1 + np.exp((sinr - 3) / 2.5))
     loss = loss + 0.35 * interference + 0.35 * backhaul
-    loss = loss * np.exp(0.2 * noise("loss", 30))
+    loss = loss * np.exp(0.2 * noise("loss", 30)) + disturbance(DisturbanceType.LOSS_SPIKE)
 
     failure = (profile.handover_failure + 2 * overload + 7 * interference) * np.exp(
         0.25 * noise("handover", 30)

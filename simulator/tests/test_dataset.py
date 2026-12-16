@@ -10,7 +10,7 @@ import pyarrow.csv
 import pyarrow.parquet
 import pytest
 import yaml
-from conftest import INDICATORS, build, table
+from conftest import DISTURBANCES, INDICATORS, build, table
 
 from network_simulator import GENERATOR_VERSION, dataset
 from network_simulator.cli import main
@@ -31,11 +31,13 @@ EVENTS = {
     ]
 }
 
+KNOWN_CHANGES = {"events": EVENTS, "disturbances": DISTURBANCES}
+
 
 @pytest.fixture
 def config_file(raw, tmp_path) -> Path:
     path = tmp_path / "config.yaml"
-    path.write_text(yaml.safe_dump({**raw, "events": EVENTS}), encoding="utf-8")
+    path.write_text(yaml.safe_dump({**raw, **KNOWN_CHANGES}), encoding="utf-8")
     return path
 
 
@@ -55,7 +57,12 @@ def test_two_processes_generate_identical_files(config_file, tmp_path):
             capture_output=True,
         )
     first = contents(tmp_path / "1")
-    assert set(first) == {"manifest.json", "events.json", "metrics-0001.parquet"}
+    assert set(first) == {
+        "manifest.json",
+        "events.json",
+        "disturbances.json",
+        "metrics-0001.parquet",
+    }
     assert first == contents(tmp_path / "2")
 
 
@@ -78,13 +85,13 @@ def test_run_id_depends_on_content_and_version(raw, monkeypatch):
 
 def test_known_values(raw):
     """Se falhar, os dados gerados mudaram: aumente GENERATOR_VERSION e atualize os valores."""
-    generated = build(raw, events=EVENTS)
+    generated = build(raw, **KNOWN_CHANGES)
     metrics = table(generated).to_pylist()
     assert GENERATOR_VERSION == "1.0.0"
-    assert str(generated.run_id) == "e52c60ae-6311-544c-a235-84e5df042592"
-    assert metrics[0]["event_id"] == "4ff3a192-858a-5440-8827-0a7483311926"
+    assert str(generated.run_id) == "d5bb87f6-99f3-5460-b212-8be85e9dbe19"
+    assert metrics[0]["event_id"] == "a61ca974-5c52-5755-a96a-7b3b0b0681d9"
     assert generated.answer_key()[0] == {
-        "id": "48759410-76f5-5298-98d6-12a89cd745ec",
+        "id": "04fae58c-d8ec-5ca5-96d1-de126971efa2",
         "cell_code": "CELL-001",
         "event_type": "congestion",
         "severity": 0.6189,
@@ -94,7 +101,8 @@ def test_known_values(raw):
     # Media da serie inteira, com tolerancia para diferencas de arredondamento entre processadores.
     means = [pa.compute.mean(table(generated)[name]).as_py() for name in INDICATORS]
     assert means == pytest.approx(
-        [-87.9387, 16.4154, 356.938, 69.7213, 14.0448, 0.0945, 43.2061, 125.1796, 98.5518, 97.1339], abs=0.001
+        [-87.9337, 16.3857, 356.7097, 69.6868, 14.2702, 0.1034, 43.1241, 124.9254, 98.5559, 97.1164],
+        abs=0.001,
     )
 
 
@@ -180,6 +188,7 @@ def test_existing_folder_needs_force(raw, tmp_path):
         "metrics-final.csv",
         "manifest.json",
         "events.json",
+        "disturbances.json",
         "metrics-0001.parquet",
     }
 

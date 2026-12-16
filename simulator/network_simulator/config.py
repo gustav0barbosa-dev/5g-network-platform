@@ -127,6 +127,37 @@ class EventsConfig(StrictModel):
         return tuple(sorted(value, key=lambda event: (event.cell_code, event.started_at)))
 
 
+class MagnitudeRange(StrictModel):
+    min: float = Field(gt=0)
+    max: float = Field(gt=0, le=1000)
+
+    @model_validator(mode="after")
+    def check_order(self) -> Self:
+        if self.min > self.max:
+            raise ValueError("min maior que max")
+        return self
+
+
+class DisturbanceConfig(StrictModel):
+    """Perturbacao normal, que nao e anomalia. A unidade da magnitude depende do tipo."""
+
+    per_day: float = Field(gt=0, le=1440, description="Média por célula")
+    magnitude: MagnitudeRange
+    duration_minutes: DurationRange
+
+
+class MissingConfig(StrictModel):
+    fraction: float = Field(gt=0, le=0.5, description="Parcela das medições sem linha no arquivo")
+
+
+class DisturbancesConfig(StrictModel):
+    loss_spike: DisturbanceConfig | None = None  # pontos percentuais
+    latency_spike: DisturbanceConfig | None = None  # ms
+    sinr_dip: DisturbanceConfig | None = None  # dB, subtraidos
+    traffic_surge: DisturbanceConfig | None = None  # fracao da capacidade
+    missing: MissingConfig | None = None
+
+
 class SimulationConfig(StrictModel):
     scenario: str = Field(min_length=1, max_length=100)
     seed: int = Field(ge=0)
@@ -137,6 +168,7 @@ class SimulationConfig(StrictModel):
     region: RegionConfig
     cells: CellsConfig
     events: EventsConfig = EventsConfig()
+    disturbances: DisturbancesConfig | None = None
 
     @field_validator("start")
     @classmethod
@@ -162,6 +194,14 @@ class SimulationConfig(StrictModel):
         except (KeyError, ValueError, OSError) as exc:
             raise ValueError(f"fuso desconhecido: {value!r}") from exc
         return value
+
+    @model_validator(mode="after")
+    def check_frequency(self) -> Self:
+        if self.disturbances:
+            for name, spec in self.disturbances:
+                if isinstance(spec, DisturbanceConfig) and spec.per_day * self.interval_minutes > 1440:
+                    raise ValueError(f"disturbances.{name}: per_day maior que o número de medições por dia")
+        return self
 
     @property
     def interval(self) -> timedelta:

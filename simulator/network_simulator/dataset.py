@@ -17,6 +17,7 @@ import pyarrow.parquet
 
 from network_simulator import GENERATOR_VERSION
 from network_simulator.config import SimulationConfig
+from network_simulator.disturbances import CellDisturbances, plan_disturbances
 from network_simulator.errors import SimulatorError
 from network_simulator.events import Event, plan_events
 from network_simulator.model import CellProfile, Clock, make_profile, simulate
@@ -24,8 +25,8 @@ from network_simulator.model import CellProfile, Clock, make_profile, simulate
 MAX_ROWS_PER_FILE = 50_000
 SCHEMA_VERSION = "1.0"
 FORMATS = ("parquet", "csv")
-MANIFEST, EVENTS = "manifest.json", "events.json"
-_GENERATED = re.compile(r"manifest\.json|events\.json|metrics-\d{4,}\.(parquet|csv)")
+MANIFEST, EVENTS, DISTURBANCES = "manifest.json", "events.json", "disturbances.json"
+_GENERATED = re.compile(r"manifest\.json|events\.json|disturbances\.json|metrics-\d{4,}\.(parquet|csv)")
 
 # Nunca alterar: mudaria os IDs de todos os datasets.
 NAMESPACE = uuid.UUID("d3b0f3a4-2b55-5c0e-8a39-6f0d7f6f2c11")
@@ -39,11 +40,16 @@ class Dataset:
     clock: Clock = field(init=False)
     cells: list[CellProfile] = field(init=False)
     events: dict[str, list[Event]] = field(init=False)
+    disturbances: dict[str, CellDisturbances] = field(init=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "clock", Clock(self.config))
         object.__setattr__(self, "cells", [make_profile(self.config, c) for c in self.config.cells.codes])
         object.__setattr__(self, "events", plan_events(self.config))
+        disturbances = {
+            code: plan_disturbances(self.config, code, events) for code, events in self.events.items()
+        }
+        object.__setattr__(self, "disturbances", disturbances)
 
     @property
     def parameters(self) -> dict[str, Any]:
@@ -56,7 +62,8 @@ class Dataset:
 
     @property
     def total_rows(self) -> int:
-        return len(self.cells) * self.config.steps
+        """Linhas que existem de fato, sem as medicoes ausentes."""
+        return sum(int((~cell.missing).sum()) for cell in self.disturbances.values())
 
     def answer_key(self) -> list[dict[str, Any]]:
         """Gabarito, no formato que a API recebe."""
@@ -76,23 +83,45 @@ class Dataset:
             )
         return sorted(rows, key=lambda row: (row["started_at"], row["cell_code"]))
 
+    def disturbance_log(self) -> list[dict[str, Any]]:
+        """Perturbacoes normais, so para diagnostico: nao sao anomalias e nao vao para a API."""
+        rows = []
+        for code, cell in self.disturbances.items():
+            spans = [(item.kind.value, item.magnitude, item.start, item.end) for item in cell.items]
+            spans += [("missing", None, int(step), int(step) + 1) for step in np.flatnonzero(cell.missing)]
+            for kind, magnitude, start, end in sorted(spans, key=lambda span: (span[2], span[0])):
+                rows.append(
+                    {
+                        "cell_code": code,
+                        "disturbance_type": kind,
+                        "magnitude": magnitude,
+                        "started_at": isoformat(self.config.start + start * self.config.interval),
+                        "ended_at": isoformat(self.config.start + end * self.config.interval),
+                    }
+                )
+        return rows
+
     def metrics(self) -> Iterator[pa.Table]:
         """Uma tabela por celula, somente com as colunas do contrato de metricas."""
         run_id = self.run_id
-        instants = [f"{instant}Z" for instant in self.clock.timestamps.astype("datetime64[s]")]
+        all_instants = [f"{instant}Z" for instant in self.clock.timestamps.astype("datetime64[s]")]
         for cell in self.cells:
-            series = simulate(self.config, cell, self.clock, self.events[cell.cell_code])
+            disturbances = self.disturbances[cell.cell_code]
+            kept = np.flatnonzero(~disturbances.missing)
+            series = simulate(self.config, cell, self.clock, self.events[cell.cell_code], disturbances)
+            instants = [all_instants[step] for step in kept]
             # O uuid5 exige um SHA-1 por linha; e a unica parte que nao da para vetorizar.
             ids = [str(uuid.uuid5(run_id, f"metric|{cell.cell_code}|{instant}")) for instant in instants]
             columns = {
                 "schema_version": _constant(SCHEMA_VERSION, len(ids)),
                 "event_id": pa.array(ids),
                 "cell_code": _constant(cell.cell_code, len(ids)),
-                "timestamp": pa.array(self.clock.timestamps).cast(TIMESTAMP),
+                "timestamp": pa.array(self.clock.timestamps[kept]).cast(TIMESTAMP),
                 "source": _constant("simulator", len(ids)),
                 "simulation_run_id": _constant(str(run_id), len(ids)),
             }
-            for name, values in series.items():
+            for name, complete in series.items():
+                values = complete[kept]
                 kind = pa.int64() if name == "active_connections" else pa.float64()
                 missing = np.isnan(values)
                 columns[name] = pa.array(
@@ -112,6 +141,7 @@ def write_dataset(
         files.append({"name": name, "rows": table.num_rows})
 
     _write_json(output / EVENTS, dataset.answer_key())
+    _write_json(output / DISTURBANCES, dataset.disturbance_log())
     # Por ultimo: uma geracao interrompida fica sem manifesto e nao pode ser publicada pela metade.
     _write_json(
         output / MANIFEST,
