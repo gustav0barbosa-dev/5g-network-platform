@@ -11,7 +11,7 @@ import { Routes, Route } from 'react-router-dom'
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<div>5G Network Intelligence Platform — em construção</div>} />
+      <Route path="/" element={<div>Network Intelligence — em construção</div>} />
       {/*
       <Route path="/login" element={<LoginPage />} />
       <Route path="/dashboard" element={<DashboardPage />} />
