@@ -88,6 +88,15 @@ def test_effect_has_the_expected_direction_and_grows_with_severity(raw, event_ty
         assert [change[name] for change in changes] == pytest.approx([0, 0, 0], abs=0.01), name
 
 
+def test_congestion_reaches_overload_even_at_dawn(raw):
+    dawn, plateau = slice(24, 48), slice(30, 42)  # 2h as 4h
+    assert series(build(raw))["CELL-001"]["prb_utilization"][dawn].max() < 35
+    for severity, minimum in ((0.1, 79), (0.3, 80), (1, 90)):
+        event = explicit("2026-01-05T02:00:00-03:00", "2026-01-05T04:00:00-03:00", severity=severity)
+        prb = series(build(raw, events={"explicit": [event]}))["CELL-001"]["prb_utilization"]
+        assert prb[plateau].min() > minimum
+
+
 @pytest.mark.parametrize("event_type", EFFECTS)
 def test_effect_is_gradual(raw, event_type):
     name, direction = {

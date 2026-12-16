@@ -94,7 +94,7 @@ def test_known_values(raw):
     # Media da serie inteira, com tolerancia para diferencas de arredondamento entre processadores.
     means = [pa.compute.mean(table(generated)[name]).as_py() for name in INDICATORS]
     assert means == pytest.approx(
-        [-87.9387, 16.3482, 355.1123, 69.402, 14.7865, 0.1785, 43.2221, 125.2976, 98.391, 97.1339], abs=0.001
+        [-87.9387, 16.4154, 356.938, 69.7213, 14.0448, 0.0945, 43.2061, 125.1796, 98.5518, 97.1339], abs=0.001
     )
 
 

@@ -26,6 +26,7 @@ DECIMALS = {
 }
 
 RAMP = 0.25  # fracao do evento gasta na subida, e outra igual na descida
+CONGESTION_DEMAND = 0.8
 HIGH_LOAD = 0.8  # ocupacao a partir da qual as filas crescem
 
 
@@ -103,8 +104,12 @@ def simulate(
     por isso um evento nao altera nada antes nem depois.
     """
     intensity = {event_type: np.zeros(config.steps) for event_type in EventType}
+    congestion_envelope = np.zeros(config.steps)
     for event in events:
-        intensity[event.event_type][event.start : event.end] = event.severity * _envelope(event.steps)
+        window, envelope = slice(event.start, event.end), _envelope(event.steps)
+        intensity[event.event_type][window] = event.severity * envelope
+        if event.event_type is EventType.CONGESTION:
+            congestion_envelope[window] = envelope
     congestion = intensity[EventType.CONGESTION]
     interference = intensity[EventType.INTERFERENCE]
     backhaul = intensity[EventType.BACKHAUL_DEGRADATION]
@@ -115,7 +120,9 @@ def simulate(
         return ar1(rng, config.steps, config.interval_minutes, memory_minutes)
 
     demand = profile.mean_load * _traffic_shape(clock.week_hour, profile.peak_shift)
-    demand = demand * np.exp(0.12 * noise("demand", 90)) + 1.1 * congestion
+    demand = demand * np.exp(0.12 * noise("demand", 90))
+    # Ao contrario de um aumento de trafego, o congestionamento sobrecarrega a celula em qualquer horario.
+    demand = demand + congestion_envelope * np.maximum(0, CONGESTION_DEMAND - demand) + 0.35 * congestion
 
     # Tende a 100% sem chegar la: a demanda que excede a capacidade vira fila, e nao ocupacao.
     occupancy = demand / (1 + demand**6) ** (1 / 6)
@@ -124,21 +131,21 @@ def simulate(
 
     fading = 1.5 * noise("rsrp", 240)
     rsrp = profile.rsrp + fading
-    sinr = profile.sinr + 0.4 * fading + 1.2 * noise("sinr", 60) - 4 * occupancy**2 - 16 * interference
+    sinr = profile.sinr + 0.4 * fading + 1.2 * noise("sinr", 60) - 4 * occupancy**2 - 9 * interference
 
     quality = _spectral_efficiency(sinr)
-    available = (1 - 0.85 * occupancy**2) * (1 - 0.65 * backhaul)
+    available = (1 - 0.85 * occupancy**2) * (1 - 0.4 * backhaul)
     throughput_dl = profile.peak_dl * quality * available * np.exp(0.06 * noise("throughput_dl", 30))
     throughput_ul = profile.peak_ul * quality**0.8 * available * np.exp(0.06 * noise("throughput_ul", 30))
 
-    latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2 + 70 * backhaul
+    latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2 + 16 * backhaul
     latency = latency * np.exp(0.06 * noise("latency", 30))
 
     loss = profile.base_loss * (1 + occupancy) + 3 * overload**2 + 2.5 / (1 + np.exp((sinr - 3) / 2.5))
-    loss = loss + 3 * interference + 4 * backhaul
+    loss = loss + 0.35 * interference + 0.35 * backhaul
     loss = loss * np.exp(0.2 * noise("loss", 30))
 
-    failure = (profile.handover_failure + 2 * overload + 20 * interference) * np.exp(
+    failure = (profile.handover_failure + 2 * overload + 7 * interference) * np.exp(
         0.25 * noise("handover", 30)
     )
     # Um sorteio por instante, qualquer que seja a carga: sortear as tentativas com Poisson consumiria uma
