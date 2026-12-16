@@ -15,7 +15,7 @@ Evento canônico que toda fonte (batch ou streaming) deve produzir.
 | `schema_version` | texto | `"1.0"` |
 | `event_id` | UUID | Gerado na origem. Reenviar o mesmo evento mantém o ID (idempotência) |
 | `cell_code` | texto | 3 a 50 caracteres: `A-Z`, `0-9` e `-` |
-| `timestamp` | data/hora | Fuso obrigatório; normalizado para UTC |
+| `timestamp` | data/hora | ISO 8601 com fuso obrigatório; normalizado para UTC. Números são rejeitados |
 | `source` | texto | `simulator` ou `batch` |
 | `simulation_run_id` | UUID | Obrigatório quando `source=simulator` |
 

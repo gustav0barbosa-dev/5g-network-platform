@@ -48,6 +48,16 @@ class NetworkMetricEvent(BaseModel):
     )
     availability: Percent = Field(description="% do intervalo em que a célula esteve disponível")
 
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def reject_numeric_timestamp(cls, value: object) -> object:
+        # O Pydantic leria numeros como segundos desde 1970: "20261216" viraria 1970-08-23 sem nenhum aviso.
+        try:
+            float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return value
+        raise ValueError("timestamp numérico não é aceito; use ISO 8601 com fuso")
+
     @field_validator("timestamp")
     @classmethod
     def normalize_to_utc(cls, value: AwareDatetime) -> AwareDatetime:
