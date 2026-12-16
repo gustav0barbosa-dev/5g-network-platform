@@ -1,0 +1,223 @@
+import hashlib
+import math
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from itertools import batched
+from typing import Any, BinaryIO
+
+from pydantic import ValidationError
+from sqlalchemy import String, Uuid, any_, insert, literal, select
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.errors import InvalidFileError, NotFoundError, PayloadTooLargeError
+from app.modules.cells.models import Cell
+from app.modules.ingestions.models import IngestionBatch, IngestionRejection
+from app.modules.ingestions.reader import Row, read_rows
+from app.modules.metrics.contracts import MetricSource, NetworkMetricEvent
+from app.modules.metrics.models import NetworkMetric
+from app.modules.simulations.models import SimulationRun
+
+INSERT_CHUNK_SIZE = 1000
+MAX_FILENAME_LENGTH = 255
+
+# Nunca alterar: mudaria os IDs gerados, e arquivos ja importados deixariam de ser reconhecidos.
+EVENT_ID_NAMESPACE = uuid.UUID("6f2b1c9e-0d0a-5c57-9a39-3f1f6d1c7b52")
+_NO_EVENT_ID = uuid.UUID(int=0)
+
+
+@dataclass(frozen=True)
+class Rejection:
+    row_number: int
+    code: str
+    field: str | None
+    message: str
+    raw_data: Row
+
+
+def ingest_file(session: Session, filename: str, file: BinaryIO) -> IngestionBatch:
+    if len(filename) > MAX_FILENAME_LENGTH:
+        raise InvalidFileError(f"Nome do arquivo acima de {MAX_FILENAME_LENGTH} caracteres")
+    content = _read_limited(file)
+    rows = read_rows(filename, content, max_rows=settings.INGESTION_MAX_ROWS)
+
+    events, rejections = _validate(rows)
+    metrics, unknown_references = _resolve_references(session, events, rows)
+    rejections += unknown_references
+
+    batch = IngestionBatch(
+        filename=_storable(filename),
+        file_sha256=hashlib.sha256(content).hexdigest(),
+        total_rows=len(rows),
+        accepted=0,
+        duplicated=len(metrics),
+        rejected=len(rows) - len(metrics),
+    )
+    try:
+        session.add(batch)
+        session.flush()
+        batch.accepted = _insert_metrics(session, batch.id, metrics)
+        batch.duplicated = len(metrics) - batch.accepted
+        _insert_rejections(session, batch.id, rejections)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return batch
+
+
+def list_batches(session: Session, *, limit: int = 100, offset: int = 0) -> Sequence[IngestionBatch]:
+    query = select(IngestionBatch).order_by(IngestionBatch.created_at.desc(), IngestionBatch.id)
+    return session.scalars(query.limit(limit).offset(offset)).all()
+
+
+def get_batch(session: Session, batch_id: uuid.UUID) -> IngestionBatch:
+    batch = session.get(IngestionBatch, batch_id)
+    if batch is None:
+        raise NotFoundError(f"Ingestão não encontrada: {batch_id}")
+    return batch
+
+
+def list_rejections(
+    session: Session, batch_id: uuid.UUID, *, limit: int = 100, offset: int = 0
+) -> Sequence[IngestionRejection]:
+    get_batch(session, batch_id)
+    query = (
+        select(IngestionRejection)
+        .where(IngestionRejection.batch_id == batch_id)
+        .order_by(IngestionRejection.row_number, IngestionRejection.field, IngestionRejection.id)
+    )
+    return session.scalars(query.limit(limit).offset(offset)).all()
+
+
+def _read_limited(file: BinaryIO) -> bytes:
+    max_bytes = settings.INGESTION_MAX_FILE_MB * 1024 * 1024
+    content = file.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise PayloadTooLargeError(f"Arquivo acima do limite de {settings.INGESTION_MAX_FILE_MB} MB")
+    return content
+
+
+def _validate(rows: list[Row]) -> tuple[list[tuple[int, NetworkMetricEvent]], list[Rejection]]:
+    events, rejections = [], []
+    for row_number, row in enumerate(rows, start=1):
+        try:
+            events.append((row_number, _to_event(row)))
+        except ValidationError as exc:
+            rejections += [
+                Rejection(
+                    row_number,
+                    "validation_error",
+                    ".".join(str(part) for part in error["loc"]) or None,
+                    error["msg"],
+                    row,
+                )
+                for error in exc.errors(include_url=False, include_context=False, include_input=False)
+            ]
+    return events, rejections
+
+
+def _to_event(row: Row) -> NetworkMetricEvent:
+    # Sem os nulos, o contrato aplica os proprios valores padrao e acusa os obrigatorios que faltam.
+    values = {name: value for name, value in row.items() if value is not None}
+    values.setdefault("source", MetricSource.BATCH)
+    if "event_id" in values:
+        return NetworkMetricEvent.model_validate(values)
+
+    # O ID depende do timestamp ja validado e em UTC; por isso e calculado depois da validacao.
+    event = NetworkMetricEvent.model_validate({**values, "event_id": _NO_EVENT_ID})
+    return event.model_copy(update={"event_id": _derive_event_id(event)})
+
+
+def _derive_event_id(event: NetworkMetricEvent) -> uuid.UUID:
+    key = (
+        event.cell_code,
+        event.timestamp.isoformat(),
+        event.source.value,
+        str(event.simulation_run_id or ""),
+    )
+    return uuid.uuid5(EVENT_ID_NAMESPACE, "|".join(key))
+
+
+def _resolve_references(
+    session: Session, events: list[tuple[int, NetworkMetricEvent]], rows: list[Row]
+) -> tuple[list[dict[str, Any]], list[Rejection]]:
+    cell_ids = _find_cells(session, {event.cell_code for _, event in events})
+    run_ids = _find_simulation_runs(
+        session, {event.simulation_run_id for _, event in events if event.simulation_run_id}
+    )
+
+    metrics, rejections = [], []
+    for row_number, event in events:
+        row = rows[row_number - 1]
+        found = True
+        if event.cell_code not in cell_ids:
+            found = False
+            message = f"Célula não encontrada: {event.cell_code}"
+            rejections.append(Rejection(row_number, "cell_not_found", "cell_code", message, row))
+        if event.simulation_run_id and event.simulation_run_id not in run_ids:
+            found = False
+            message = f"Simulação não encontrada: {event.simulation_run_id}"
+            rejections.append(
+                Rejection(row_number, "simulation_run_not_found", "simulation_run_id", message, row)
+            )
+        if found:
+            metrics.append({**event.model_dump(exclude={"cell_code"}), "cell_id": cell_ids[event.cell_code]})
+    return metrics, rejections
+
+
+# ANY(array) em vez de IN: um unico parametro, sem esbarrar no limite de 65.535 por consulta.
+def _find_cells(session: Session, codes: Iterable[str]) -> dict[str, uuid.UUID]:
+    query = select(Cell.cell_code, Cell.id).where(Cell.cell_code == any_(literal(list(codes), ARRAY(String))))
+    return {code: cell_id for code, cell_id in session.execute(query)}
+
+
+def _find_simulation_runs(session: Session, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    query = select(SimulationRun.id).where(SimulationRun.id == any_(literal(list(ids), ARRAY(Uuid))))
+    return set(session.scalars(query))
+
+
+def _insert_metrics(session: Session, batch_id: uuid.UUID, metrics: list[dict[str, Any]]) -> int:
+    table = NetworkMetric.__table__
+    statement = pg_insert(table).on_conflict_do_nothing().returning(table.c.event_id)
+    accepted = 0
+    for chunk in batched(metrics, INSERT_CHUNK_SIZE):
+        values = [{**metric, "ingestion_batch_id": batch_id} for metric in chunk]
+        accepted += len(session.execute(statement, values).all())
+    return accepted
+
+
+def _insert_rejections(session: Session, batch_id: uuid.UUID, rejections: list[Rejection]) -> None:
+    for chunk in batched(rejections, INSERT_CHUNK_SIZE):
+        session.execute(
+            insert(IngestionRejection.__table__),
+            [
+                {
+                    "batch_id": batch_id,
+                    "row_number": item.row_number,
+                    "code": item.code,
+                    "field": item.field,
+                    "message": _storable(item.message),
+                    "raw_data": _storable(item.raw_data),
+                }
+                for item in chunk
+            ],
+        )
+
+
+def _storable(value: Any) -> Any:
+    """Converte para o que TEXT e JSONB aceitam: sem NaN, infinito ou caractere nulo."""
+    if isinstance(value, dict):
+        return {_storable(str(key)): _storable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_storable(item) for item in value]
+    if value is None or isinstance(value, bool | int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value).replace("\x00", "�")

@@ -33,6 +33,16 @@ class ConflictError(DomainError):
     code = "conflict"
 
 
+class InvalidFileError(DomainError):
+    status_code = 422
+    code = "invalid_file"
+
+
+class PayloadTooLargeError(DomainError):
+    status_code = 413
+    code = "payload_too_large"
+
+
 def _response(status: int, code: str, message: str, details: list[dict] | None = None) -> JSONResponse:
     return JSONResponse(
         status_code=status,
