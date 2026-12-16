@@ -1,36 +1,37 @@
 {
   "folders": [
-    { "name": "root", "path": "." },
-    { "name": "api-gateway", "path": "api-gateway" },
-    { "name": "discovery-service", "path": "discovery-service" },
-    { "name": "config-service", "path": "config-service" },
-    { "name": "network-service", "path": "network-service" },
-    { "name": "alert-service", "path": "alert-service" },
-    { "name": "user-service", "path": "user-service" },
-    { "name": "simulator", "path": "simulator" },
-    { "name": "analytics-service", "path": "analytics-service" },
-    { "name": "frontend", "path": "frontend" },
-    { "name": "infra", "path": "infra" },
-    { "name": "docs", "path": "docs" }
+    {
+      "name": "root",
+      "path": "."
+    },
+    {
+      "name": "backend",
+      "path": "backend"
+    },
+    {
+      "name": "frontend",
+      "path": "frontend"
+    },
+    {
+      "name": "docs",
+      "path": "docs"
+    }
   ],
   "settings": {
-    "java.configuration.updateBuildConfiguration": "automatic",
     "editor.formatOnSave": true,
     "files.exclude": {
-      "**/target": true,
       "**/node_modules": true,
       "**/__pycache__": true
     }
   },
   "extensions": {
     "recommendations": [
-      "vscjava.vscode-java-pack",
-      "vmware.vscode-spring-boot",
       "ms-python.python",
       "dbaeumer.vscode-eslint",
       "esbenp.prettier-vscode",
       "ms-azuretools.vscode-docker",
-      "redhat.vscode-yaml"
+      "redhat.vscode-yaml",
+      "charliermarsh.ruff"
     ]
   }
 }

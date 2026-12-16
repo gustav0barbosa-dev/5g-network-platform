@@ -1,22 +1,39 @@
-version: '3.8'
+name: network-intelligence
 
 services:
   postgres:
-    image: postgres:15
-    container_name: 5g-postgres
+    image: postgres:16-alpine
     environment:
-      POSTGRES_DB: 5g_platform
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: network_intelligence
+      POSTGRES_USER: network_intelligence
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-network_intelligence}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - 5g-network
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U network_intelligence -d network_intelligence"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      ENVIRONMENT: docker
+      DATABASE_URL: postgresql+psycopg://network_intelligence:${POSTGRES_PASSWORD:-network_intelligence}@postgres:5432/network_intelligence
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health/ready')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
 
 volumes:
   postgres_data:
-
-networks:
-  - 5g-network

@@ -1,0 +1,1 @@
+CREATE DATABASE network_intelligence_test;
