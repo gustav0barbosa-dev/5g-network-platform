@@ -37,6 +37,10 @@ npm install
 npm run dev
 ```
 
+Portas ocupadas? Copie `.env.example` para `.env` e mude `POSTGRES_PORT` e `BACKEND_PORT` (por exemplo, 5433 e
+8001). Nesse caso, quem roda fora do Docker também precisa saber a porta: `backend/.env` e `frontend/.env`, como
+explicado em [Portas diferentes](backend/README.md#portas-diferentes).
+
 Desenvolvimento e testes do backend: [`backend/README.md`](backend/README.md).
 
 ## Estrutura
