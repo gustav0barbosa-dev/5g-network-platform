@@ -45,6 +45,12 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 - [x] Publicação pela API, repetível sem duplicar
 - [x] Datasets de treino (`mixed`) e de teste final (`holdout`) sem faixas em comum
 
+### Calibração (`feature/simulator-calibration`)
+
+- [x] Degradações mais sutis e perturbações normais, para que um limiar único não resolva a detecção
+- [x] Diagnóstico de dificuldade, com metas atingidas no `mixed`
+- [x] Filtro por simulação na consulta de métricas
+
 ## Etapa 3
 
 - [ ] Features em janelas, sem usar dados futuros

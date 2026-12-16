@@ -16,7 +16,7 @@ configuração YAML ──► simulator ────┘ HTTP: células, simulaç
 
 - Cadastro de regiões e células.
 - Ingestão batch de métricas em CSV e Parquet, validada pelo contrato canônico, com relatório de rejeições por lote.
-- Consulta de métricas por célula e período.
+- Consulta de métricas por célula e período, com filtro opcional por simulação.
 - Registro de simulações com o gabarito das degradações injetadas.
 - Simulador (pacote `network_simulator`, em `simulator/`): `generate` cria os arquivos e `publish` os envia pela API.
 - Frontend apenas com a base; nenhuma página consome a API.
@@ -92,7 +92,8 @@ funciona, não que o modelo serviria a uma rede real. Para reduzir o viés, os c
 intensidades, durações e combinações ausentes do treino, e essa limitação deve constar nos resultados.
 
 Por isso existem dois datasets: `mixed`, para treino e ajuste, e `holdout`, com severidades e durações ausentes de
-`mixed`, reservado ao teste final. Veja [`simulator/README.md`](../../simulator/README.md).
+`mixed`, reservado ao teste final. Os dois têm oscilações normais que não são eventos, e um diagnóstico
+(`simulator/tools/difficulty.py`) confere se um limiar único não basta para separá-los. Veja [`simulator/README.md`](../../simulator/README.md).
 
 ## Formato de erro
 

@@ -73,7 +73,8 @@ python -m network_simulator generate --config configs/mixed.yaml --output output
 python -m network_simulator publish output/mixed --api-url http://127.0.0.1:8000/api/v1 --create-cells
 ```
 
-São 10 células por 30 dias, com 160 degradações. O gabarito fica em `GET /api/v1/simulations/{id}/events`. Os dados
+São 10 células por 30 dias, com 160 degradações. O gabarito fica em `GET /api/v1/simulations/{id}/events`, e
+as métricas de uma simulação, em `GET /api/v1/metrics?cell_id=...&simulation_run_id=...`. Os dados
 são sintéticos; modelo, cenários e limitações estão em [`simulator/README.md`](simulator/README.md).
 
 ## Estrutura
