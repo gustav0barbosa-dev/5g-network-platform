@@ -75,8 +75,17 @@ def update_status(session: Session, cell_id: uuid.UUID, status: CellStatus) -> C
 
 
 def delete_cell(session: Session, cell_id: uuid.UUID) -> None:
-    session.delete(get_cell(session, cell_id))
-    session.commit()
+    cell = get_cell(session, cell_id)
+    session.delete(cell)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if getattr(exc.orig, "sqlstate", None) == "23503":  # foreign_key_violation
+            raise ConflictError(
+                f"Célula {cell.cell_code} tem métricas registradas e não pode ser excluída"
+            ) from exc
+        raise
 
 
 def _commit(session: Session, cell_code: str) -> None:

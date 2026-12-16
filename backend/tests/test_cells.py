@@ -1,8 +1,11 @@
 """Cobre, endpoint a endpoint, o que o CellController do network-service (Java) oferecia."""
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
+
+from app.modules.metrics.models import NetworkMetric
 
 URL = "/api/v1/cells"
 
@@ -75,6 +78,28 @@ def test_update_status_rejects_unknown_value(client, cell):
 def test_delete(client, cell):
     assert client.delete(f"{URL}/{cell['id']}").status_code == 204
     assert client.get(f"{URL}/{cell['id']}").status_code == 404
+
+
+def test_delete_cell_with_metrics_is_conflict(client, cell, session):
+    metric = NetworkMetric(
+        event_id=uuid.uuid4(),
+        cell_id=uuid.UUID(cell["id"]),
+        timestamp=datetime(2026, 12, 16, tzinfo=UTC),
+        source="batch",
+        schema_version="1.0",
+        availability=0,
+    )
+    session.add(metric)
+    session.commit()
+
+    response = client.delete(f"{URL}/{cell['id']}")
+    assert response.status_code == 409
+    assert response.json()["error"] == {
+        "code": "conflict",
+        "message": "Célula CELL-001 tem métricas registradas e não pode ser excluída",
+        "details": [],
+    }
+    assert client.get(f"{URL}/{cell['id']}").status_code == 200
 
 
 def test_duplicate_code_is_conflict_on_create_and_replace(client, cell, cell_payload):
