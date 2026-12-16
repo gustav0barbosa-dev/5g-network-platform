@@ -1,0 +1,45 @@
+# TESTE FINAL: não use em treino, ajuste de parâmetros nem escolha de limiares.
+# Outra seed, outro período, outras células, e severidades e durações que não aparecem em mixed:
+# eventos leves e curtos, mais difíceis de detectar, e eventos fortes e longos.
+scenario: holdout
+seed: 2026
+start: 2026-03-02T00:00:00-03:00
+duration_days: 30
+interval_minutes: 5
+timezone: America/Sao_Paulo
+region: { name: Simulação, state: SP }
+cells: { count: 10, prefix: HLD }
+events:
+  random:
+    - event_type: congestion
+      count_per_cell: 2
+      severity: { min: 0.1, max: 0.25 }
+      duration_minutes: { min: 15, max: 45 }
+    - event_type: interference
+      count_per_cell: 2
+      severity: { min: 0.1, max: 0.25 }
+      duration_minutes: { min: 15, max: 45 }
+    - event_type: outage
+      count_per_cell: 2
+      severity: { min: 0.1, max: 0.25 }
+      duration_minutes: { min: 15, max: 45 }
+    - event_type: backhaul_degradation
+      count_per_cell: 2
+      severity: { min: 0.1, max: 0.25 }
+      duration_minutes: { min: 15, max: 45 }
+    - event_type: congestion
+      count_per_cell: 2
+      severity: { min: 0.75, max: 1 }
+      duration_minutes: { min: 300, max: 480 }
+    - event_type: interference
+      count_per_cell: 2
+      severity: { min: 0.75, max: 1 }
+      duration_minutes: { min: 300, max: 480 }
+    - event_type: outage
+      count_per_cell: 2
+      severity: { min: 0.75, max: 1 }
+      duration_minutes: { min: 300, max: 480 }
+    - event_type: backhaul_degradation
+      count_per_cell: 2
+      severity: { min: 0.75, max: 1 }
+      duration_minutes: { min: 300, max: 480 }
