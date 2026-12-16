@@ -1,0 +1,9 @@
+# Comportamento normal, sem nenhuma degradação.
+scenario: normal
+seed: 42
+start: 2026-01-05T00:00:00-03:00 # segunda-feira
+duration_days: 14
+interval_minutes: 5
+timezone: America/Sao_Paulo
+region: { name: Simulação, state: SP }
+cells: { count: 10, prefix: SIM }

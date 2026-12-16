@@ -1,0 +1,165 @@
+"""Monta o dataset e grava os arquivos. Nada aqui depende da hora ou da maquina da execucao."""
+
+import json
+import re
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.csv
+import pyarrow.parquet
+
+from network_simulator import GENERATOR_VERSION
+from network_simulator.config import SimulationConfig
+from network_simulator.errors import SimulatorError
+from network_simulator.model import CellProfile, Clock, make_profile, simulate
+
+MAX_ROWS_PER_FILE = 50_000
+SCHEMA_VERSION = "1.0"
+FORMATS = ("parquet", "csv")
+MANIFEST, EVENTS = "manifest.json", "events.json"
+_GENERATED = re.compile(r"manifest\.json|events\.json|metrics-\d{4,}\.(parquet|csv)")
+
+# Nunca alterar: mudaria os IDs de todos os datasets.
+NAMESPACE = uuid.UUID("d3b0f3a4-2b55-5c0e-8a39-6f0d7f6f2c11")
+
+TIMESTAMP = pa.timestamp("us", tz="UTC")
+
+
+@dataclass(frozen=True)
+class Dataset:
+    config: SimulationConfig
+    clock: Clock = field(init=False)
+    cells: list[CellProfile] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "clock", Clock(self.config))
+        object.__setattr__(self, "cells", [make_profile(self.config, c) for c in self.config.cells.codes])
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {"generator_version": GENERATOR_VERSION, "config": self.config.model_dump(mode="json")}
+
+    @property
+    def run_id(self) -> uuid.UUID:
+        content = json.dumps(self.parameters, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        return uuid.uuid5(NAMESPACE, content)
+
+    @property
+    def total_rows(self) -> int:
+        return len(self.cells) * self.config.steps
+
+    def metrics(self) -> Iterator[pa.Table]:
+        """Uma tabela por celula, somente com as colunas do contrato de metricas."""
+        run_id = self.run_id
+        instants = [f"{instant}Z" for instant in self.clock.timestamps.astype("datetime64[s]")]
+        for cell in self.cells:
+            series = simulate(self.config, cell, self.clock)
+            # O uuid5 exige um SHA-1 por linha; e a unica parte que nao da para vetorizar.
+            ids = [str(uuid.uuid5(run_id, f"metric|{cell.cell_code}|{instant}")) for instant in instants]
+            columns = {
+                "schema_version": _constant(SCHEMA_VERSION, len(ids)),
+                "event_id": pa.array(ids),
+                "cell_code": _constant(cell.cell_code, len(ids)),
+                "timestamp": pa.array(self.clock.timestamps).cast(TIMESTAMP),
+                "source": _constant("simulator", len(ids)),
+                "simulation_run_id": _constant(str(run_id), len(ids)),
+            }
+            for name, values in series.items():
+                kind = pa.int64() if name == "active_connections" else pa.float64()
+                missing = np.isnan(values)
+                columns[name] = pa.array(
+                    np.where(missing, 0, values).astype(kind.to_pandas_dtype()), mask=missing
+                )
+            yield pa.table(columns)
+
+
+def write_dataset(
+    dataset: Dataset, output: Path, *, file_format: str = "parquet", force: bool = False
+) -> None:
+    _prepare_output(output, force)
+    files = []
+    for number, table in enumerate(_split(dataset.metrics()), start=1):
+        name = f"metrics-{number:04d}.{file_format}"
+        _write_table(table, output / name)
+        files.append({"name": name, "rows": table.num_rows})
+
+    # Por ultimo: uma geracao interrompida fica sem manifesto e nao pode ser publicada pela metade.
+    _write_json(
+        output / MANIFEST,
+        {
+            "simulation_run_id": str(dataset.run_id),
+            "scenario": dataset.config.scenario,
+            **dataset.parameters,
+            "started_at": isoformat(dataset.config.start),
+            "finished_at": isoformat(dataset.config.end),
+            "region": dataset.config.region.model_dump(include={"name", "state"}),
+            "cells": [
+                {
+                    "cell_code": cell.cell_code,
+                    "latitude": cell.latitude,
+                    "longitude": cell.longitude,
+                    "max_capacity": cell.max_users,
+                }
+                for cell in dataset.cells
+            ],
+            "files": files,
+            "total_rows": dataset.total_rows,
+        },
+    )
+
+
+def isoformat(value: datetime) -> str:
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def _constant(value: str, size: int) -> pa.Array:
+    return pa.repeat(pa.scalar(value), size)
+
+
+def _split(tables: Iterator[pa.Table]) -> Iterator[pa.Table]:
+    pending, rows = [], 0
+    for table in tables:
+        pending.append(table)
+        rows += table.num_rows
+        while rows >= MAX_ROWS_PER_FILE:
+            merged = pa.concat_tables(pending)
+            yield merged.slice(0, MAX_ROWS_PER_FILE).combine_chunks()
+            pending, rows = [merged.slice(MAX_ROWS_PER_FILE)], rows - MAX_ROWS_PER_FILE
+    if rows:
+        yield pa.concat_tables(pending).combine_chunks()
+
+
+def _write_table(table: pa.Table, path: Path) -> None:
+    if path.suffix == ".parquet":
+        pa.parquet.write_table(table, path)
+        return
+    position = table.column_names.index("timestamp")
+    instants = pa.compute.strftime(table["timestamp"].cast(pa.timestamp("s", tz="UTC")), "%Y-%m-%dT%H:%M:%SZ")
+    pa.csv.write_csv(
+        table.set_column(position, "timestamp", instants),
+        path,
+        pa.csv.WriteOptions(quoting_style="none"),  # nenhum campo tem virgula, aspas ou quebra de linha
+    )
+
+
+def _write_json(path: Path, content: Any) -> None:
+    path.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def _prepare_output(output: Path, force: bool) -> None:
+    if output.exists() and not output.is_dir():
+        raise SimulatorError(f"{output} já existe e não é uma pasta")
+    output.mkdir(parents=True, exist_ok=True)
+    existing = list(output.iterdir())
+    if existing and not force:
+        raise SimulatorError(f"A pasta {output} não está vazia. Use --force para substituir o dataset")
+    # Somente arquivos com os nomes que o gerador cria; qualquer outro fica onde esta.
+    for path in existing:
+        if path.is_file() and _GENERATED.fullmatch(path.name):
+            path.unlink()

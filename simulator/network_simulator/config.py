@@ -1,0 +1,128 @@
+"""Configuracao de um dataset, lida de YAML e validada antes de gerar qualquer coisa."""
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated
+from zoneinfo import ZoneInfo
+
+import yaml
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+)
+
+from network_simulator.errors import SimulatorError
+
+
+def _reject_numeric(value: object) -> object:
+    # Como no contrato de metricas: o Pydantic leria numeros como segundos desde 1970.
+    try:
+        float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return value
+    raise ValueError("data numérica não é aceita; use ISO 8601 com fuso")
+
+
+def _to_utc(value: datetime) -> datetime:
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("data fora do intervalo representável em UTC") from exc
+
+
+UtcDatetime = Annotated[AwareDatetime, BeforeValidator(_reject_numeric), AfterValidator(_to_utc)]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+class RegionConfig(StrictModel):
+    name: str = Field(min_length=1, max_length=100)
+    state: str = Field(pattern=r"^[A-Z]{2}$")
+    latitude: float = Field(default=-23.55, ge=-89, le=89, description="Centro das células")
+    longitude: float = Field(default=-46.63, ge=-179, le=179)
+
+
+class CellsConfig(StrictModel):
+    count: int = Field(ge=1, le=1000)
+    prefix: str = Field(pattern=r"^[A-Z0-9-]+$", min_length=1, max_length=40)
+
+    @property
+    def codes(self) -> list[str]:
+        return [f"{self.prefix}-{number:03d}" for number in range(1, self.count + 1)]
+
+
+class SimulationConfig(StrictModel):
+    scenario: str = Field(min_length=1, max_length=100)
+    seed: int = Field(ge=0)
+    start: UtcDatetime
+    duration_days: int = Field(ge=1, le=366)
+    interval_minutes: int = Field(ge=1, le=1440)
+    timezone: str = "America/Sao_Paulo"
+    region: RegionConfig
+    cells: CellsConfig
+
+    @field_validator("start")
+    @classmethod
+    def check_start(cls, value: datetime) -> datetime:
+        if value.second or value.microsecond:
+            raise ValueError("start deve cair em um minuto exato")
+        if value.year > 9000:
+            raise ValueError("start distante demais")
+        return value
+
+    @field_validator("interval_minutes")
+    @classmethod
+    def check_interval(cls, value: int) -> int:
+        if 1440 % value:
+            raise ValueError("interval_minutes deve dividir o dia em partes iguais")
+        return value
+
+    @field_validator("timezone")
+    @classmethod
+    def check_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (KeyError, ValueError, OSError) as exc:
+            raise ValueError(f"fuso desconhecido: {value!r}") from exc
+        return value
+
+    @property
+    def interval(self) -> timedelta:
+        return timedelta(minutes=self.interval_minutes)
+
+    @property
+    def steps(self) -> int:
+        return self.duration_days * 1440 // self.interval_minutes
+
+    @property
+    def end(self) -> datetime:
+        return self.start + timedelta(days=self.duration_days)
+
+
+def load_config(path: Path) -> SimulationConfig:
+    try:
+        content = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise SimulatorError(f"Não foi possível ler {path}: {exc.strerror}") from exc
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: data impossivel ou texto fora de UTF-8
+        raise SimulatorError(f"YAML inválido em {path}: {exc}") from exc
+    return parse_config(content, source=str(path))
+
+
+def parse_config(content: object, source: str = "configuração") -> SimulationConfig:
+    try:
+        return SimulationConfig.model_validate(content)
+    except ValidationError as exc:
+        problems = [
+            f"  {'.'.join(str(part) for part in error['loc']) or '(raiz)'}: {error['msg']}"
+            for error in exc.errors()
+        ]
+        raise SimulatorError("\n".join([f"Configuração inválida em {source}:", *problems])) from exc
