@@ -181,6 +181,9 @@ def _find_simulation_runs(session: Session, ids: Iterable[uuid.UUID]) -> set[uui
 
 
 def _insert_metrics(session: Session, batch_id: uuid.UUID, metrics: list[dict[str, Any]]) -> int:
+    # Mesma ordem em todas as importacoes: sem isso, duas simultaneas com dados em comum entram em deadlock.
+    # A ordenacao e estavel: entre repeticoes da mesma medicao no arquivo, continua valendo a primeira.
+    metrics = sorted(metrics, key=_measurement_key)
     table = NetworkMetric.__table__
     statement = pg_insert(table).on_conflict_do_nothing().returning(table.c.event_id)
     accepted = 0
@@ -188,6 +191,10 @@ def _insert_metrics(session: Session, batch_id: uuid.UUID, metrics: list[dict[st
         values = [{**metric, "ingestion_batch_id": batch_id} for metric in chunk]
         accepted += len(session.execute(statement, values).all())
     return accepted
+
+
+def _measurement_key(metric: dict[str, Any]) -> tuple:
+    return metric["cell_id"], metric["timestamp"], str(metric["simulation_run_id"] or "")
 
 
 def _insert_rejections(session: Session, batch_id: uuid.UUID, rejections: list[Rejection]) -> None:
