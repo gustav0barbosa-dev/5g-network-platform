@@ -11,12 +11,14 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute
 import pyarrow.csv
 import pyarrow.parquet
 
 from network_simulator import GENERATOR_VERSION
 from network_simulator.config import SimulationConfig
 from network_simulator.errors import SimulatorError
+from network_simulator.events import Event, plan_events
 from network_simulator.model import CellProfile, Clock, make_profile, simulate
 
 MAX_ROWS_PER_FILE = 50_000
@@ -36,10 +38,12 @@ class Dataset:
     config: SimulationConfig
     clock: Clock = field(init=False)
     cells: list[CellProfile] = field(init=False)
+    events: dict[str, list[Event]] = field(init=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "clock", Clock(self.config))
         object.__setattr__(self, "cells", [make_profile(self.config, c) for c in self.config.cells.codes])
+        object.__setattr__(self, "events", plan_events(self.config))
 
     @property
     def parameters(self) -> dict[str, Any]:
@@ -54,12 +58,30 @@ class Dataset:
     def total_rows(self) -> int:
         return len(self.cells) * self.config.steps
 
+    def answer_key(self) -> list[dict[str, Any]]:
+        """Gabarito, no formato que a API recebe."""
+        rows = []
+        for event in (event for events in self.events.values() for event in events):
+            started_at = isoformat(self.config.start + event.start * self.config.interval)
+            key = f"event|{event.cell_code}|{event.event_type}|{started_at}"
+            rows.append(
+                {
+                    "id": str(uuid.uuid5(self.run_id, key)),
+                    "cell_code": event.cell_code,
+                    "event_type": event.event_type.value,
+                    "severity": event.severity,
+                    "started_at": started_at,
+                    "ended_at": isoformat(self.config.start + event.end * self.config.interval),
+                }
+            )
+        return sorted(rows, key=lambda row: (row["started_at"], row["cell_code"]))
+
     def metrics(self) -> Iterator[pa.Table]:
         """Uma tabela por celula, somente com as colunas do contrato de metricas."""
         run_id = self.run_id
         instants = [f"{instant}Z" for instant in self.clock.timestamps.astype("datetime64[s]")]
         for cell in self.cells:
-            series = simulate(self.config, cell, self.clock)
+            series = simulate(self.config, cell, self.clock, self.events[cell.cell_code])
             # O uuid5 exige um SHA-1 por linha; e a unica parte que nao da para vetorizar.
             ids = [str(uuid.uuid5(run_id, f"metric|{cell.cell_code}|{instant}")) for instant in instants]
             columns = {
@@ -89,6 +111,7 @@ def write_dataset(
         _write_table(table, output / name)
         files.append({"name": name, "rows": table.num_rows})
 
+    _write_json(output / EVENTS, dataset.answer_key())
     # Por ultimo: uma geracao interrompida fica sem manifesto e nao pode ser publicada pela metade.
     _write_json(
         output / MANIFEST,

@@ -1,5 +1,6 @@
 """Modelo dos indicadores. Formulas, unidades e simplificacoes: simulator/README.md"""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cached_property
@@ -7,7 +8,8 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from network_simulator.config import SimulationConfig
+from network_simulator.config import EventType, SimulationConfig
+from network_simulator.events import Event
 from network_simulator.streams import ar1, stream
 
 # Casas decimais gravadas. Arredondar aqui garante que CSV e Parquet tenham os mesmos valores.
@@ -23,6 +25,7 @@ DECIMALS = {
     "availability": 2,
 }
 
+RAMP = 0.25  # fracao do evento gasta na subida, e outra igual na descida
 HIGH_LOAD = 0.8  # ocupacao a partir da qual as filas crescem
 
 
@@ -91,15 +94,28 @@ class Clock:
         return (start_hour + minutes / 60 + np.array(offsets)[minutes // 15] / 3600) % 168
 
 
-def simulate(config: SimulationConfig, profile: CellProfile, clock: Clock) -> dict[str, np.ndarray]:
-    """Series dos indicadores de uma celula; NaN representa nulo."""
+def simulate(
+    config: SimulationConfig, profile: CellProfile, clock: Clock, events: Iterable[Event] = ()
+) -> dict[str, np.ndarray]:
+    """Series dos indicadores de uma celula; NaN representa nulo.
+
+    Os eventos entram como intensidades que valem zero fora da janela deles, e nenhum sorteio depende delas:
+    por isso um evento nao altera nada antes nem depois.
+    """
+    intensity = {event_type: np.zeros(config.steps) for event_type in EventType}
+    for event in events:
+        intensity[event.event_type][event.start : event.end] = event.severity * _envelope(event.steps)
+    congestion = intensity[EventType.CONGESTION]
+    interference = intensity[EventType.INTERFERENCE]
+    backhaul = intensity[EventType.BACKHAUL_DEGRADATION]
+    outage = intensity[EventType.OUTAGE] > 0
 
     def noise(purpose: str, memory_minutes: float) -> np.ndarray:
         rng = stream(config.seed, profile.cell_code, f"noise:{purpose}")
         return ar1(rng, config.steps, config.interval_minutes, memory_minutes)
 
     demand = profile.mean_load * _traffic_shape(clock.week_hour, profile.peak_shift)
-    demand = demand * np.exp(0.12 * noise("demand", 90))
+    demand = demand * np.exp(0.12 * noise("demand", 90)) + 1.1 * congestion
 
     # Tende a 100% sem chegar la: a demanda que excede a capacidade vira fila, e nao ocupacao.
     occupancy = demand / (1 + demand**6) ** (1 / 6)
@@ -108,20 +124,23 @@ def simulate(config: SimulationConfig, profile: CellProfile, clock: Clock) -> di
 
     fading = 1.5 * noise("rsrp", 240)
     rsrp = profile.rsrp + fading
-    sinr = profile.sinr + 0.4 * fading + 1.2 * noise("sinr", 60) - 4 * occupancy**2
+    sinr = profile.sinr + 0.4 * fading + 1.2 * noise("sinr", 60) - 4 * occupancy**2 - 16 * interference
 
     quality = _spectral_efficiency(sinr)
-    available = 1 - 0.85 * occupancy**2
+    available = (1 - 0.85 * occupancy**2) * (1 - 0.65 * backhaul)
     throughput_dl = profile.peak_dl * quality * available * np.exp(0.06 * noise("throughput_dl", 30))
     throughput_ul = profile.peak_ul * quality**0.8 * available * np.exp(0.06 * noise("throughput_ul", 30))
 
-    latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2
+    latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2 + 70 * backhaul
     latency = latency * np.exp(0.06 * noise("latency", 30))
 
     loss = profile.base_loss * (1 + occupancy) + 3 * overload**2 + 2.5 / (1 + np.exp((sinr - 3) / 2.5))
+    loss = loss + 3 * interference + 4 * backhaul
     loss = loss * np.exp(0.2 * noise("loss", 30))
 
-    failure = (profile.handover_failure + 2 * overload) * np.exp(0.25 * noise("handover", 30))
+    failure = (profile.handover_failure + 2 * overload + 20 * interference) * np.exp(
+        0.25 * noise("handover", 30)
+    )
     # Um sorteio por instante, qualquer que seja a carga: sortear as tentativas com Poisson consumiria uma
     # quantidade variavel de numeros, e uma degradacao alteraria os valores depois dela.
     draw = stream(config.seed, profile.cell_code, "handover-attempts").random(config.steps)
@@ -140,8 +159,17 @@ def simulate(config: SimulationConfig, profile: CellProfile, clock: Clock) -> di
         # Quase sempre 100; perdas curtas e pequenas nos extremos do ruido.
         "availability": 100 - 0.5 * np.maximum(0, noise("availability", 20) - 2.2),
     }
+    # Fora do ar, a celula nao mede nada: nulo, e nao zero.
+    for name, values in series.items():
+        series[name] = np.where(outage, 0 if name == "availability" else np.nan, values)
     # Somar 0.0 troca -0.0 por 0.0, que teria outra representacao no CSV.
     return {name: np.round(values, DECIMALS.get(name, 0)) + 0.0 for name, values in series.items()}
+
+
+def _envelope(steps: int) -> np.ndarray:
+    """Subida e descida graduais, sempre acima de zero: toda medicao dentro da janela sofre algum efeito."""
+    position = (np.arange(steps) + 0.5) / steps
+    return np.minimum(1, np.minimum(position, 1 - position) / RAMP)
 
 
 def _traffic_shape(week_hour: np.ndarray, peak_shift: float) -> np.ndarray:

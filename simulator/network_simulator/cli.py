@@ -46,4 +46,5 @@ def _generate(args: argparse.Namespace) -> None:
     dataset = Dataset(load_config(args.config))
     write_dataset(dataset, args.output, file_format=args.format, force=args.force)
     print(f"Simulação {dataset.run_id} gravada em {args.output}")
-    print(f"{len(dataset.cells)} células, {dataset.total_rows} linhas")
+    events = sum(len(planned) for planned in dataset.events.values())
+    print(f"{len(dataset.cells)} células, {dataset.total_rows} linhas, {events} eventos")

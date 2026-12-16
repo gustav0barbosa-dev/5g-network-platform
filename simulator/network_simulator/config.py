@@ -1,8 +1,9 @@
 """Configuracao de um dataset, lida de YAML e validada antes de gerar qualquer coisa."""
 
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Self
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -15,6 +16,7 @@ from pydantic import (
     Field,
     ValidationError,
     field_validator,
+    model_validator,
 )
 
 from network_simulator.errors import SimulatorError
@@ -59,6 +61,72 @@ class CellsConfig(StrictModel):
         return [f"{self.prefix}-{number:03d}" for number in range(1, self.count + 1)]
 
 
+class EventType(StrEnum):
+    CONGESTION = "congestion"
+    INTERFERENCE = "interference"
+    OUTAGE = "outage"
+    BACKHAUL_DEGRADATION = "backhaul_degradation"
+
+
+Severity = Annotated[float, Field(gt=0, le=1)]
+
+
+class ExplicitEvent(StrictModel):
+    """Degradacao em [started_at, ended_at), alinhada ao intervalo de medicao."""
+
+    cell_code: str
+    event_type: EventType
+    severity: Severity
+    started_at: UtcDatetime
+    ended_at: UtcDatetime
+
+    @model_validator(mode="after")
+    def check_period(self) -> Self:
+        if self.ended_at <= self.started_at:
+            raise ValueError("ended_at deve ser posterior a started_at")
+        return self
+
+
+class SeverityRange(StrictModel):
+    min: Severity
+    max: Severity
+
+    @model_validator(mode="after")
+    def check_order(self) -> Self:
+        if self.min > self.max:
+            raise ValueError("min maior que max")
+        return self
+
+
+class DurationRange(StrictModel):
+    min: int = Field(gt=0)
+    max: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def check_order(self) -> Self:
+        if self.min > self.max:
+            raise ValueError("min maior que max")
+        return self
+
+
+class RandomEvents(StrictModel):
+    event_type: EventType
+    # Por celula, e nao no total: assim, acrescentar celulas nao redistribui os eventos das existentes.
+    count_per_cell: int = Field(ge=1, le=1000)
+    severity: SeverityRange
+    duration_minutes: DurationRange
+
+
+class EventsConfig(StrictModel):
+    explicit: tuple[ExplicitEvent, ...] = ()
+    random: tuple[RandomEvents, ...] = ()
+
+    @field_validator("explicit")
+    @classmethod
+    def normalize_order(cls, value: tuple[ExplicitEvent, ...]) -> tuple[ExplicitEvent, ...]:
+        return tuple(sorted(value, key=lambda event: (event.cell_code, event.started_at)))
+
+
 class SimulationConfig(StrictModel):
     scenario: str = Field(min_length=1, max_length=100)
     seed: int = Field(ge=0)
@@ -68,6 +136,7 @@ class SimulationConfig(StrictModel):
     timezone: str = "America/Sao_Paulo"
     region: RegionConfig
     cells: CellsConfig
+    events: EventsConfig = EventsConfig()
 
     @field_validator("start")
     @classmethod
