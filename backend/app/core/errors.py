@@ -33,6 +33,11 @@ class ConflictError(DomainError):
     code = "conflict"
 
 
+class InvalidInputError(DomainError):
+    status_code = 422
+    code = "validation_error"
+
+
 class InvalidFileError(DomainError):
     status_code = 422
     code = "invalid_file"
