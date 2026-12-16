@@ -30,7 +30,7 @@ Evento canônico que toda fonte (batch ou streaming) deve produzir.
 | `latency_ms` | ms (ida e volta) | 0 a 10.000 | sobe |
 | `packet_loss` | % | 0 a 100 | sobe |
 | `prb_utilization` | % | 0 a 100 | sobe |
-| `active_connections` | usuários | ≥ 0 | depende do contexto |
+| `active_connections` | usuários | 0 a 2.147.483.647 | depende do contexto |
 | `handover_success_rate` | % | 0 a 100 | cai |
 | `availability` | % | 0 a 100 | cai |
 
@@ -39,6 +39,7 @@ degradação pertencem à análise.
 
 - RSRP e SINR: faixas de reporte de SS-RSRP e SS-SINR do 3GPP TS 38.133.
 - Throughput: taxas de pico do IMT-2020 (20 Gbps DL, 10 Gbps UL).
+- Conexões: o teto é o do tipo inteiro do banco, sem significado físico.
 - Latência: teto adotado pelo projeto, equivalente a tempo esgotado.
 
 Percentuais usam sempre 0 a 100, nunca 0 a 1 (o `currentLoad` do serviço Java usava 0 a 1).
