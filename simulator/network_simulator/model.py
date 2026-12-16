@@ -151,7 +151,7 @@ def simulate(
     throughput_dl = profile.peak_dl * quality * available * np.exp(0.06 * noise("throughput_dl", 30))
     throughput_ul = profile.peak_ul * quality**0.8 * available * np.exp(0.06 * noise("throughput_ul", 30))
 
-    latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2 + 16 * backhaul
+    latency = profile.base_latency * (1 + 0.6 * occupancy) + 60 * overload**2 + 26 * backhaul
     latency = latency * np.exp(0.06 * noise("latency", 30)) + disturbance(DisturbanceType.LATENCY_SPIKE)
 
     loss = profile.base_loss * (1 + occupancy) + 3 * overload**2 + 2.5 / (1 + np.exp((sinr - 3) / 2.5))

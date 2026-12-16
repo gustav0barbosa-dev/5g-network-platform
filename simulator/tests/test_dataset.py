@@ -87,11 +87,11 @@ def test_known_values(raw):
     """Se falhar, os dados gerados mudaram: aumente GENERATOR_VERSION e atualize os valores."""
     generated = build(raw, **KNOWN_CHANGES)
     metrics = table(generated).to_pylist()
-    assert GENERATOR_VERSION == "1.0.0"
-    assert str(generated.run_id) == "d5bb87f6-99f3-5460-b212-8be85e9dbe19"
-    assert metrics[0]["event_id"] == "a61ca974-5c52-5755-a96a-7b3b0b0681d9"
+    assert GENERATOR_VERSION == "2.0.0"
+    assert str(generated.run_id) == "c4dc6acf-8582-5eee-b221-7fadaff70eb6"
+    assert metrics[0]["event_id"] == "f7ae1eb2-af92-5382-bc89-34c97db92dae"
     assert generated.answer_key()[0] == {
-        "id": "04fae58c-d8ec-5ca5-96d1-de126971efa2",
+        "id": "4c774ccb-5c3a-5d8a-a4f3-7fa590d4de78",
         "cell_code": "CELL-001",
         "event_type": "congestion",
         "severity": 0.6189,
@@ -101,7 +101,7 @@ def test_known_values(raw):
     # Media da serie inteira, com tolerancia para diferencas de arredondamento entre processadores.
     means = [pa.compute.mean(table(generated)[name]).as_py() for name in INDICATORS]
     assert means == pytest.approx(
-        [-87.9337, 16.3857, 356.7097, 69.6868, 14.2702, 0.1034, 43.1241, 124.9254, 98.5559, 97.1164],
+        [-87.9337, 16.3857, 356.7097, 69.6868, 14.4013, 0.1011, 43.1241, 124.9254, 98.5559, 97.1164],
         abs=0.001,
     )
 
@@ -213,6 +213,7 @@ def test_output_that_is_a_file(raw, config_file, capsys):
 def test_shipped_configurations_are_valid(path):
     generated = Dataset(load_config(path))
     assert generated.config.scenario == path.stem
+    assert generated.config.disturbances.model_dump(mode="json") == DISTURBANCES
     types = {event["event_type"] for event in generated.answer_key()}
     expected = {
         "normal": set(),

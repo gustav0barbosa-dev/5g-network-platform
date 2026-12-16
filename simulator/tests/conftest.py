@@ -42,10 +42,10 @@ def _disturbance(per_day: float, magnitude: tuple, duration: tuple) -> dict:
 
 # Os mesmos valores das configuracoes prontas.
 DISTURBANCES = {
-    "loss_spike": _disturbance(1.5, (0.15, 1.2), (5, 15)),
+    "loss_spike": _disturbance(1.5, (0.15, 0.8), (5, 15)),
     "latency_spike": _disturbance(1.5, (5, 35), (5, 15)),
     "sinr_dip": _disturbance(1.5, (2, 7), (5, 15)),
-    "traffic_surge": _disturbance(0.2, (0.15, 0.4), (60, 180)),
+    "traffic_surge": _disturbance(0.2, (0.15, 0.25), (60, 180)),
     "missing": {"fraction": 0.005},
 }
 

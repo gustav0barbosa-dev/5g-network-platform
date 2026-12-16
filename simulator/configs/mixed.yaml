@@ -25,3 +25,24 @@ events:
       count_per_cell: 4
       severity: { min: 0.3, max: 0.7 }
       duration_minutes: { min: 60, max: 240 }
+
+# Oscilações normais, por célula. Não são anomalias e não entram no gabarito.
+disturbances:
+  loss_spike: # pontos percentuais de perda
+    per_day: 1.5
+    magnitude: { min: 0.15, max: 0.8 }
+    duration_minutes: { min: 5, max: 15 }
+  latency_spike: # ms
+    per_day: 1.5
+    magnitude: { min: 5, max: 35 }
+    duration_minutes: { min: 5, max: 15 }
+  sinr_dip: # dB
+    per_day: 1.5
+    magnitude: { min: 2, max: 7 }
+    duration_minutes: { min: 5, max: 15 }
+  traffic_surge: # fração da capacidade
+    per_day: 0.2
+    magnitude: { min: 0.15, max: 0.25 }
+    duration_minutes: { min: 60, max: 180 }
+  missing: # parcela das medições sem linha no arquivo
+    fraction: 0.005
