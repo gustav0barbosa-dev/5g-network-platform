@@ -10,11 +10,15 @@ Este documento separa o que **existe** do que está **planejado**. O progresso f
 
 ```
 frontend (React, 5173) ──/api──► backend (FastAPI, 8000) ──► PostgreSQL (5432)
+                                    ▲
+configuração YAML ──► simulator ────┘ HTTP: células, simulação com gabarito, arquivos de métricas
 ```
 
 - Cadastro de regiões e células.
 - Ingestão batch de métricas em CSV e Parquet, validada pelo contrato canônico, com relatório de rejeições por lote.
 - Consulta de métricas por célula e período.
+- Registro de simulações com o gabarito das degradações injetadas.
+- Simulador (pacote `network_simulator`, em `simulator/`): `generate` cria os arquivos e `publish` os envia pela API.
 - Frontend apenas com a base; nenhuma página consome a API.
 
 ## Destino
@@ -36,8 +40,7 @@ CSV / Parquet ────────┘                                       
 | `backend/` | API, regras de negócio, persistência | Conhecer o treino dos modelos |
 | `frontend/` | Visualização | Calcular risco ou anomalia |
 
-`simulator/` e `analytics/` serão criados quando tiverem código (Etapas 2 e 3), para não haver pastas vazias
-sugerindo funcionalidades.
+`analytics/` será criado quando tiver código (Etapa 3), para não haver pasta vazia sugerindo funcionalidade.
 
 ## Decisões
 
@@ -54,6 +57,9 @@ sugerindo funcionalidades.
 | 9 | Datas sempre em UTC | Séries temporais não podem depender do fuso do servidor |
 | 10 | Redis e Evidently fora até haver necessidade medida | Cada serviço a mais tem custo de operação |
 | 11 | Lote gravado em uma única transação, com `ON CONFLICT DO NOTHING` | Reimportar é seguro, e uma falha não deixa dados parciais |
+| 12 | Simulador sem código em comum com o backend | Produz dados como uma fonte externa: só conhece o contrato e a API |
+| 13 | IDs do simulador derivados da configuração e da versão | Gerar ou publicar de novo não duplica, e todo dataset pode ser recriado |
+| 14 | Gabarito separado das métricas, em `simulation_events` | O rótulo não pode vazar para a entrada dos modelos |
 
 ## Modelo de dados
 
@@ -63,27 +69,30 @@ Implementado:
 |---|---|---|
 | `regions` | id, name, state | `UNIQUE (name, state)` |
 | `cells` | id, cell_code, region_id, technology, band, status, latitude, longitude, max_capacity | `UNIQUE (cell_code)`, FK para `regions`, `CHECK` de domínio |
-| `simulation_runs` | id, scenario, parameters, started_at, finished_at | Ainda sem endpoints; será usada pelo simulador |
+| `simulation_runs` | id, scenario, parameters, started_at, finished_at | `started_at` e `finished_at` são o **período simulado**, e não a hora da execução (essa é `created_at`) |
+| `simulation_events` | id, simulation_run_id, cell_id, event_type, severity, started_at, ended_at | Gabarito. FK para `simulation_runs` com `CASCADE` e para `cells` com `RESTRICT`, `CHECK` de severidade (0 a 1], de período e de tipo, índice em `(simulation_run_id, cell_id, started_at)` |
 | `network_metrics` | id, event_id, cell_id, timestamp, source, schema_version, simulation_run_id, ingestion_batch_id e os 10 indicadores do contrato | `UNIQUE (event_id)`, `UNIQUE NULLS NOT DISTINCT (cell_id, timestamp, simulation_run_id)`, FKs com `RESTRICT`, `CHECK` com os limites do contrato |
 | `ingestion_batches` | id, filename, file_sha256, total_rows, accepted, duplicated, rejected | `CHECK (total_rows = accepted + duplicated + rejected)` |
 | `ingestion_rejections` | id, batch_id, row_number, code, field, message, raw_data | FK para `ingestion_batches` com `CASCADE`, índice em `(batch_id, row_number)` |
 
-Todas têm `created_at` e `updated_at`. Uma célula com métricas não pode ser excluída (409).
+Todas têm `created_at` e `updated_at`. Uma célula com métricas ou eventos de simulação não pode ser excluída
+(409). Um evento vale em `[started_at, ended_at)`.
 
 ### Ajustes propostos ao modelo do plano
 
 A confirmar antes das etapas indicadas:
 
-1. **O simulador precisa gravar o gabarito** (Etapa 2): uma tabela `simulation_events` com célula, tipo de degradação, início e fim.
-   Sem rótulo, precision, recall e F1 não podem ser calculados, e o XGBoost não tem o que aprender.
-2. **`risk_assessments` precisa dos componentes do score** (Etapa 4), porque o plano exige mostrar a composição, e de vínculo com a anomalia.
-3. **`incidents` precisa de histórico** (Etapa 4): a demonstração final prevê consultá-lo, e a tabela só guarda o estado atual.
+1. **`risk_assessments` precisa dos componentes do score** (Etapa 4), porque o plano exige mostrar a composição, e de vínculo com a anomalia.
+2. **`incidents` precisa de histórico** (Etapa 4): a demonstração final prevê consultá-lo, e a tabela só guarda o estado atual.
 
 ### Limite conhecido da avaliação
 
 Com dados simulados, o classificador aprende as regras do próprio simulador. Métricas altas mostram que o pipeline
 funciona, não que o modelo serviria a uma rede real. Para reduzir o viés, os cenários de teste devem usar
 intensidades, durações e combinações ausentes do treino, e essa limitação deve constar nos resultados.
+
+Por isso existem dois datasets: `mixed`, para treino e ajuste, e `holdout`, com severidades e durações ausentes de
+`mixed`, reservado ao teste final. Veja [`simulator/README.md`](../../simulator/README.md).
 
 ## Formato de erro
 

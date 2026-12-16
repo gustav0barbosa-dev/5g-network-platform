@@ -6,7 +6,7 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 |---|---|---|
 | 0. Auditoria e refatoração | `refactor/network-intelligence-foundation` | Implementada; falta decidir sobre `legacy/` |
 | 1. Fundação de dados | `feature/data-ingestion` | Concluída na branch; falta o merge |
-| 2. Network Simulator | `feature/network-simulator` | Não iniciada |
+| 2. Network Simulator | `feature/network-simulator` | Concluída na branch; falta o merge |
 | 3. Analytics Engine | `feature/anomaly-detection` | Não iniciada |
 | 4. Inteligência operacional | `feature/risk-intelligence` | Não iniciada |
 | 5. Streaming | `feature/kafka-streaming` | Não iniciada |
@@ -38,10 +38,12 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 
 ## Etapa 2
 
-- [ ] Gerador com padrão diário e correlação entre indicadores
-- [ ] Cenários de degradação: congestionamento, interferência, falha de célula, degradação de transporte
-- [ ] Gabarito dos eventos injetados
-- [ ] Semente fixa: a mesma configuração gera o mesmo dataset
+- [x] Gerador com padrão diário e correlação entre indicadores
+- [x] Cenários de degradação: congestionamento, interferência, falha de célula, degradação de transporte
+- [x] Gabarito dos eventos injetados, em `simulation_events` e na API
+- [x] Semente fixa: a mesma configuração gera o mesmo dataset
+- [x] Publicação pela API, repetível sem duplicar
+- [x] Datasets de treino (`mixed`) e de teste final (`holdout`) sem faixas em comum
 
 ## Etapa 3
 

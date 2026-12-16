@@ -14,7 +14,7 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Cadastro de regiões e células (API) | Disponível |
 | Ingestão de métricas em CSV e Parquet, com relatório de rejeições (API) | Disponível |
 | Consulta de métricas por célula e período (API) | Disponível |
-| Simulador de rede e cenários de degradação | Planejado |
+| Simulador de rede, com degradações injetadas e gabarito | Disponível |
 | Detecção de anomalias, risco e explicabilidade | Planejado |
 | Streaming com Kafka | Planejado |
 | Dashboard | Planejado; existe apenas a base do frontend |
@@ -63,11 +63,25 @@ A primeira importação aceita 4 linhas e rejeita 3. Repetir o comando não dupl
 Os motivos ficam em `GET /api/v1/ingestions/{id}/rejections`. Formato do arquivo:
 [dicionário de dados](docs/data-dictionary/network-metrics.md#arquivos-csv-e-parquet).
 
+## Gerar dados simulados
+
+Com a API no ar e Python 3.12, dentro de `simulator`, em um ambiente virtual (ajuste a porta se necessário):
+
+```powershell
+pip install -r requirements.txt
+python -m network_simulator generate --config configs/mixed.yaml --output output/mixed
+python -m network_simulator publish output/mixed --api-url http://127.0.0.1:8000/api/v1 --create-cells
+```
+
+São 10 células por 30 dias, com 160 degradações. O gabarito fica em `GET /api/v1/simulations/{id}/events`. Os dados
+são sintéticos; modelo, cenários e limitações estão em [`simulator/README.md`](simulator/README.md).
+
 ## Estrutura
 
 | Pasta | Conteúdo |
 |---|---|
 | `backend/` | API em FastAPI, SQLAlchemy e Alembic |
+| `simulator/` | Gerador de datasets 5G sintéticos |
 | `frontend/` | React, TypeScript e Vite |
 | `infra/` | Configuração dos serviços de apoio |
 | `docs/` | Arquitetura e dicionário de dados |
