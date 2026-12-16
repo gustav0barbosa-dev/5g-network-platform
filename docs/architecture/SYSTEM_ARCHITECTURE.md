@@ -13,7 +13,8 @@ frontend (React, 5173) ──/api──► backend (FastAPI, 8000) ──► Pos
 ```
 
 - Cadastro de regiões e células.
-- Contrato canônico de métricas definido e testado, ainda sem ingestão.
+- Ingestão batch de métricas em CSV e Parquet, validada pelo contrato canônico, com relatório de rejeições por lote.
+- Consulta de métricas por célula e período.
 - Frontend apenas com a base; nenhuma página consome a API.
 
 ## Destino
@@ -52,6 +53,7 @@ sugerindo funcionalidades.
 | 8 | Contrato de métricas único, exportado em JSON Schema | Batch e streaming não podem divergir |
 | 9 | Datas sempre em UTC | Séries temporais não podem depender do fuso do servidor |
 | 10 | Redis e Evidently fora até haver necessidade medida | Cada serviço a mais tem custo de operação |
+| 11 | Lote gravado em uma única transação, com `ON CONFLICT DO NOTHING` | Reimportar é seguro, e uma falha não deixa dados parciais |
 
 ## Modelo de dados
 
@@ -61,19 +63,21 @@ Implementado:
 |---|---|---|
 | `regions` | id, name, state | `UNIQUE (name, state)` |
 | `cells` | id, cell_code, region_id, technology, band, status, latitude, longitude, max_capacity | `UNIQUE (cell_code)`, FK para `regions`, `CHECK` de domínio |
+| `simulation_runs` | id, scenario, parameters, started_at, finished_at | Ainda sem endpoints; será usada pelo simulador |
+| `network_metrics` | id, event_id, cell_id, timestamp, source, schema_version, simulation_run_id, ingestion_batch_id e os 10 indicadores do contrato | `UNIQUE (event_id)`, `UNIQUE NULLS NOT DISTINCT (cell_id, timestamp, simulation_run_id)`, FKs com `RESTRICT`, `CHECK` com os limites do contrato |
+| `ingestion_batches` | id, filename, file_sha256, total_rows, accepted, duplicated, rejected | `CHECK (total_rows = accepted + duplicated + rejected)` |
+| `ingestion_rejections` | id, batch_id, row_number, code, field, message, raw_data | FK para `ingestion_batches` com `CASCADE`, índice em `(batch_id, row_number)` |
 
-Ambas têm `created_at` e `updated_at`.
+Todas têm `created_at` e `updated_at`. Uma célula com métricas não pode ser excluída (409).
 
 ### Ajustes propostos ao modelo do plano
 
 A confirmar antes das etapas indicadas:
 
-1. **`network_metrics` precisa de `event_id` único** (Etapa 1). Sem ele não há como garantir a idempotência exigida. Também
-   são necessários `source`, `simulation_run_id` e índice em `(cell_id, timestamp)`.
-2. **O simulador precisa gravar o gabarito** (Etapa 2): uma tabela `simulation_events` com célula, tipo de degradação, início e fim.
+1. **O simulador precisa gravar o gabarito** (Etapa 2): uma tabela `simulation_events` com célula, tipo de degradação, início e fim.
    Sem rótulo, precision, recall e F1 não podem ser calculados, e o XGBoost não tem o que aprender.
-3. **`risk_assessments` precisa dos componentes do score** (Etapa 4), porque o plano exige mostrar a composição, e de vínculo com a anomalia.
-4. **`incidents` precisa de histórico** (Etapa 4): a demonstração final prevê consultá-lo, e a tabela só guarda o estado atual.
+2. **`risk_assessments` precisa dos componentes do score** (Etapa 4), porque o plano exige mostrar a composição, e de vínculo com a anomalia.
+3. **`incidents` precisa de histórico** (Etapa 4): a demonstração final prevê consultá-lo, e a tabela só guarda o estado atual.
 
 ### Limite conhecido da avaliação
 
@@ -87,5 +91,5 @@ intensidades, durações e combinações ausentes do treino, e essa limitação 
 {"error": {"code": "conflict", "message": "Célula com cell_code CELL-001 já existe", "details": []}}
 ```
 
-Códigos: `validation_error` (422), `not_found` (404), `conflict` (409), `http_error` e `internal_error` (500, sem
-detalhes internos na resposta).
+Códigos: `validation_error` e `invalid_file` (422), `not_found` (404), `conflict` (409), `payload_too_large` (413),
+`http_error` e `internal_error` (500, sem detalhes internos na resposta).

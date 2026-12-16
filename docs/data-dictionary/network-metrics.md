@@ -6,7 +6,7 @@ Evento canônico que toda fonte (batch ou streaming) deve produzir.
 - JSON Schema para os demais módulos: [`network-metric-event.schema.json`](network-metric-event.schema.json),
   gerado por `python scripts/export_contracts.py`. Um teste falha se estiver desatualizado.
 
-**Situação:** contrato definido e testado. A tabela `network_metrics` e a ingestão são da Etapa 1.
+**Situação:** em uso pela ingestão batch (`POST /api/v1/ingestions`), que grava em `network_metrics`.
 
 ## Identificação
 
@@ -51,3 +51,24 @@ Percentuais usam sempre 0 a 100, nunca 0 a 1 (o `currentLoad` do serviço Java u
 - `availability > 0`: todos são obrigatórios, exceto `handover_success_rate`, nulo quando não houve tentativa.
 
 Essas duas regras, e a de `simulation_run_id`, são validadas em Python e não aparecem no JSON Schema.
+
+## Arquivos CSV e Parquet
+
+Exemplo: [`example-metrics.csv`](example-metrics.csv). Cadastre a célula `CELL-001` antes de importar. As linhas 5
+(RSRP impossível), 6 (timestamp sem fuso) e 7 (célula `CELL-999`, inexistente) são rejeitadas de propósito.
+
+- As colunas têm os nomes dos campos acima. São opcionais: `event_id`, `source`, `schema_version`,
+  `simulation_run_id` e `handover_success_rate`. Coluna desconhecida ou obrigatória ausente invalida o arquivo.
+- CSV separado por vírgula, em UTF-8. Célula vazia significa nulo.
+- Sem `source`, usa `batch`. Sem `event_id`, o ID é calculado a partir de `cell_code`, `timestamp` em UTC, `source` e
+  `simulation_run_id`; reimportar o arquivo gera os mesmos IDs.
+- Limites: 20 MB e 100.000 linhas (`INGESTION_MAX_FILE_MB` e `INGESTION_MAX_ROWS` em `backend/.env`;
+  o `docker-compose.yml` não as repassa ao container).
+
+| Resultado | Significado |
+|---|---|
+| `accepted` | Linha gravada |
+| `duplicated` | Linha válida já existente, no banco ou no próprio arquivo: mesmo `event_id`, ou mesma célula, instante e simulação. Os valores gravados antes são mantidos |
+| `rejected` | Linha com ao menos um erro: `validation_error`, `cell_not_found` ou `simulation_run_not_found` |
+
+Uma medição corrigida, com a mesma célula e o mesmo instante, conta como duplicada e **não** substitui a anterior.

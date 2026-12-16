@@ -12,7 +12,8 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Funcionalidade | Situação |
 |---|---|
 | Cadastro de regiões e células (API) | Disponível |
-| Contrato e validação de métricas de rede | Definido e testado; ingestão pendente |
+| Ingestão de métricas em CSV e Parquet, com relatório de rejeições (API) | Disponível |
+| Consulta de métricas por célula e período (API) | Disponível |
 | Simulador de rede e cenários de degradação | Planejado |
 | Detecção de anomalias, risco e explicabilidade | Planejado |
 | Streaming com Kafka | Planejado |
@@ -42,6 +43,25 @@ Portas ocupadas? Copie `.env.example` para `.env` e mude `POSTGRES_PORT` e `BACK
 explicado em [Portas diferentes](backend/README.md#portas-diferentes).
 
 Desenvolvimento e testes do backend: [`backend/README.md`](backend/README.md).
+
+## Importar métricas
+
+O arquivo [`example-metrics.csv`](docs/data-dictionary/example-metrics.csv) tem 7 linhas: 4 válidas e 3 inválidas de
+propósito. A célula `CELL-001` precisa ser cadastrada antes; `CELL-999` não deve ser cadastrada, pois demonstra uma
+rejeição. No PowerShell, na raiz do projeto (ajuste a porta se necessário):
+
+```powershell
+$api = 'http://127.0.0.1:8000/api/v1'
+$region = Invoke-RestMethod "$api/regions" -Method Post -ContentType 'application/json' -Body (@{ name = 'Centro'; state = 'SP' } | ConvertTo-Json)
+$cell = Invoke-RestMethod "$api/cells" -Method Post -ContentType 'application/json' -Body (@{ cell_code = 'CELL-001'; region_id = $region.id; technology = '5G'; status = 'ONLINE'; latitude = -23.55; longitude = -46.63 } | ConvertTo-Json)
+
+curl.exe -F "file=@docs/data-dictionary/example-metrics.csv" "$api/ingestions"
+Invoke-RestMethod "$api/metrics?cell_id=$($cell.id)"
+```
+
+A primeira importação aceita 4 linhas e rejeita 3. Repetir o comando não duplica nada: 4 duplicadas e 3 rejeitadas.
+Os motivos ficam em `GET /api/v1/ingestions/{id}/rejections`. Formato do arquivo:
+[dicionário de dados](docs/data-dictionary/network-metrics.md#arquivos-csv-e-parquet).
 
 ## Estrutura
 

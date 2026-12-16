@@ -2,6 +2,7 @@ import hashlib
 import io
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -15,6 +16,7 @@ from app.modules.metrics.models import NetworkMetric
 from app.modules.simulations.models import SimulationRun
 
 URL = "/api/v1/ingestions"
+EXAMPLE = Path(__file__).parents[2] / "docs" / "data-dictionary" / "example-metrics.csv"
 START = datetime(2026, 12, 16, 10, tzinfo=UTC)
 
 
@@ -85,6 +87,12 @@ def rejections(client, body: dict) -> list[dict]:
 def assert_nothing_saved(session) -> None:
     for model in (IngestionBatch, IngestionRejection, NetworkMetric):
         assert session.scalar(select(func.count()).select_from(model)) == 0
+
+
+def test_documented_example(client, ingest):
+    body = ingest(EXAMPLE.read_bytes())
+    assert counts(body) == (7, 4, 0, 3)
+    assert [item["row_number"] for item in rejections(client, body)] == [5, 6, 7]
 
 
 def test_response_and_batch_record(client, ingest):
