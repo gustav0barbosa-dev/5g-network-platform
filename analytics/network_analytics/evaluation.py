@@ -157,7 +157,8 @@ def breakdown(
 def _band_order(name: str) -> tuple:
     """Ordem crescente das faixas: "até" antes dos intervalos, "mais de" no fim."""
     prefix, _, band = name.rpartition(", ")
-    return prefix, 0 if band.startswith("até") else 2 if band.startswith("mais de") else 1, _number(band)
+    rank = 0 if band.startswith("até") else 2 if band.startswith("mais de") else 1
+    return prefix, rank, _number(band), band
 
 
 def _number(band: str) -> float:

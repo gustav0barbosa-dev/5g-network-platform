@@ -132,6 +132,8 @@ def test_breakdown_counts_rows_and_events():
     alerts = alerts_from((0, [0, 1]))
     result = breakdown(lambda item: item.event_type, events, labels, detected, alerts, (0, DAY))
     assert list(result) == ["congestion", "interference"]
+    reverse = breakdown(lambda item: item.event_type, events[::-1], labels, detected, [], (0, DAY))
+    assert list(reverse) == ["congestion", "interference"]
     assert (result["congestion"]["row_recall"], result["congestion"]["event_recall"]) == (0.5, 1)
     assert (result["interference"]["row_recall"], result["interference"]["event_recall"]) == (0, 0)
 
