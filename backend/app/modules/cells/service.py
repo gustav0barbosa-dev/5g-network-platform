@@ -91,7 +91,8 @@ def delete_cell(session: Session, cell_id: uuid.UUID) -> None:
         session.rollback()
         if getattr(exc.orig, "sqlstate", None) == "23503":  # foreign_key_violation
             raise ConflictError(
-                f"Célula {cell.cell_code} tem métricas ou eventos de simulação e não pode ser excluída"
+                f"Célula {cell.cell_code} tem métricas, eventos de simulação, anomalias ou incidentes "
+                "e não pode ser excluída"
             ) from exc
         raise
 
