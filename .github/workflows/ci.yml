@@ -90,6 +90,7 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build --wait --wait-timeout 180
@@ -99,7 +100,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: simulator/requirements.txt
+          cache-dependency-path: |
+            simulator/requirements.txt
+            analytics/requirements.txt
       - name: Gerar e publicar um dataset duas vezes
         working-directory: simulator
         shell: bash # com pipefail, para o tee nao esconder uma falha do publish
@@ -111,5 +114,23 @@ jobs:
           grep -E '^Total: accepted=[1-9][0-9]*, duplicated=0, rejected=0' first.txt
           python -m network_simulator publish output/ci --api-url $api | tee second.txt
           grep -E '^Total: accepted=0, duplicated=[1-9][0-9]*, rejected=0' second.txt
+      - name: Analisar com um artefato treinado em dados pequenos e publicar a análise duas vezes
+        shell: bash
+        run: |
+          api=http://127.0.0.1:8000/api/v1
+          (cd simulator && python -m network_simulator generate --config configs/mixed.yaml --output output/mixed \
+            && python -m network_simulator publish output/mixed --api-url $api --create-cells)
+          cd analytics
+          pip install -r requirements.txt
+          python -m network_analytics train --dataset ../simulator/output/mixed --output artifacts/ci
+          python -m network_analytics train-classifier --artifact artifacts/ci --dataset ../simulator/output/mixed \
+            --output artifacts/ci-operational
+          python -m network_analytics analyze --artifact artifacts/ci-operational \
+            --dataset ../simulator/output/mixed --output output/ci
+          python -m network_analytics publish output/ci --api-url $api | tee first.txt
+          grep -E ' registrada, com [0-9]+ alertas' first.txt
+          python -m network_analytics publish output/ci --api-url $api | tee second.txt
+          grep -E 'já estava registrada, sem alterações' second.txt
+          curl --fail --silent --show-error "$api/analyses?limit=1"
       - if: failure()
         run: docker compose logs
