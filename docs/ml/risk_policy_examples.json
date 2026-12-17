@@ -1,0 +1,136 @@
+{
+  "policy_version": "risk-v1",
+  "tolerance": 0.1,
+  "examples": [
+    {
+      "name": "todos os componentes",
+      "rule": "lof",
+      "components": {
+        "deviation": 0.4,
+        "affected_indicators": 0.2222222222222222,
+        "persistence": 0.5,
+        "user_impact": 0.8,
+        "spread": 0.25
+      },
+      "score": 45.83,
+      "severity": "MEDIUM"
+    },
+    {
+      "name": "spread nulo redistribui os pesos",
+      "rule": "lof",
+      "components": {
+        "deviation": 0.4,
+        "affected_indicators": 0.2222,
+        "persistence": 0.5,
+        "user_impact": 0.8,
+        "spread": null
+      },
+      "score": 48.15,
+      "severity": "MEDIUM"
+    },
+    {
+      "name": "tudo zero",
+      "rule": "lof",
+      "components": {
+        "deviation": 0.0,
+        "affected_indicators": 0.0,
+        "persistence": 0.0,
+        "user_impact": 0.0,
+        "spread": 0.0
+      },
+      "score": 0.0,
+      "severity": "LOW"
+    },
+    {
+      "name": "tudo um",
+      "rule": "lof",
+      "components": {
+        "deviation": 1.0,
+        "affected_indicators": 1.0,
+        "persistence": 1.0,
+        "user_impact": 1.0,
+        "spread": 1.0
+      },
+      "score": 100.0,
+      "severity": "CRITICAL"
+    },
+    {
+      "name": "outage com piso de 50",
+      "rule": "outage",
+      "components": {
+        "deviation": 1.0,
+        "affected_indicators": 1.0,
+        "persistence": 0.0,
+        "user_impact": 0.0,
+        "spread": 0.0
+      },
+      "score": 50.0,
+      "severity": "HIGH"
+    },
+    {
+      "name": "outage acima do piso",
+      "rule": "outage",
+      "components": {
+        "deviation": 1.0,
+        "affected_indicators": 1.0,
+        "persistence": 1.0,
+        "user_impact": 0.5,
+        "spread": 0.0
+      },
+      "score": 80.0,
+      "severity": "CRITICAL"
+    },
+    {
+      "name": "limite exato de MEDIUM",
+      "rule": "lof",
+      "components": {
+        "deviation": 0.0,
+        "affected_indicators": 0.0,
+        "persistence": 1.0,
+        "user_impact": 0.25,
+        "spread": 0.0
+      },
+      "score": 25.0,
+      "severity": "MEDIUM"
+    },
+    {
+      "name": "limite exato de HIGH",
+      "rule": "lof",
+      "components": {
+        "deviation": 0.0,
+        "affected_indicators": 0.0,
+        "persistence": 1.0,
+        "user_impact": 1.0,
+        "spread": 1.0
+      },
+      "score": 50.0,
+      "severity": "HIGH"
+    },
+    {
+      "name": "limite exato de CRITICAL",
+      "rule": "lof",
+      "components": {
+        "deviation": 1.0,
+        "affected_indicators": 0.0,
+        "persistence": 1.0,
+        "user_impact": 1.0,
+        "spread": 0.0
+      },
+      "score": 75.0,
+      "severity": "CRITICAL"
+    },
+    {
+      "name": "logo abaixo de MEDIUM",
+      "rule": "lof",
+      "components": {
+        "deviation": 0.0,
+        "affected_indicators": 0.0,
+        "persistence": 1.0,
+        "user_impact": 0.2495,
+        "spread": 0.0
+      },
+      "score": 24.99,
+      "severity": "LOW"
+    }
+  ]
+}
