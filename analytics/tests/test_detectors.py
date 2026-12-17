@@ -145,3 +145,12 @@ def test_events_score_higher_than_normal_operation(create, builder, tmp_path):
     scores = detector.score(data)
     positive = label_rows(data.metrics, load_answer_key(folder, metrics.manifest)) >= 0
     assert np.nanmedian(scores[positive]) > np.nanmedian(scores[~positive])
+
+
+@pytest.mark.parametrize("create", ALL, ids=NAMES)
+def test_scoring_some_rows_equals_scoring_everything(create, builder, tmp_path, monkeypatch):
+    monkeypatch.setattr("network_analytics.detectors.LOF_BLOCK", 70)
+    data, _ = prepare(load_metrics(builder.save(tmp_path)))
+    train, validation = split_rows(data)
+    detector = create().fit(subset(data, train))
+    np.testing.assert_array_equal(detector.score(data, validation), detector.score(data)[validation])

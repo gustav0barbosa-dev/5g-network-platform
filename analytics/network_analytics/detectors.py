@@ -23,13 +23,17 @@ from network_analytics.features import (
 )
 
 SEED = 20260105
-LOF_SAMPLE = 20_000
+# O que importa no LOF e a fracao de vizinhos na amostra: 750 em 5.000 equivale a 3.000 em 20.000, com uma
+# fracao da memoria (o modelo guarda amostra x vizinhos).
+LOF_SAMPLE = 5_000
+LOF_BLOCK = 5_000
 
 FOREST_GRID = tuple(
     {"n_estimators": trees, "max_samples": samples, "max_features": share}
     for trees, samples, share in product((100, 300), (256, 1024, 4096), (0.5, 1.0))
 )
-LOF_GRID = tuple({"n_neighbors": number} for number in (20, 100, 300))
+LOF_GRID = tuple({"n_neighbors": number} for number in (5, 25, 75, 250, 750))
+EVERY_ROW = slice(None)
 
 
 def best_threshold(scores: np.ndarray, positive: np.ndarray) -> tuple[float, float]:
@@ -60,12 +64,13 @@ class Detector:
         """Sem rotulos."""
         return self
 
-    def score(self, data: FeatureSet) -> np.ndarray:
+    def score(self, data: FeatureSet, rows: np.ndarray | slice = EVERY_ROW) -> np.ndarray:
+        """Pontua as linhas `rows`. `data` deve trazer tambem o historico de que as janelas precisam."""
         raise NotImplementedError
 
     def calibrate(self, data: FeatureSet, rows: np.ndarray, positive: np.ndarray) -> float:
         """Escolhe o limiar pelo F1 nas linhas `rows` de `data`. `positive` corresponde a essas linhas."""
-        self.threshold, f1 = best_threshold(self.score(data)[rows], positive)
+        self.threshold, f1 = best_threshold(self.score(data, rows), positive)
         return f1
 
     def detect(self, scores: np.ndarray) -> np.ndarray:
@@ -87,8 +92,8 @@ class ThresholdDetector(Detector):
             "value": self.sign * self.threshold,
         }
 
-    def score(self, data: FeatureSet) -> np.ndarray:
-        return self.sign * data.metrics.values[:, self.indicator]
+    def score(self, data: FeatureSet, rows: np.ndarray | slice = EVERY_ROW) -> np.ndarray:
+        return self.sign * data.metrics.values[rows, self.indicator]
 
     def calibrate(self, data: FeatureSet, rows: np.ndarray, positive: np.ndarray) -> float:
         values = data.metrics.values[rows]
@@ -109,11 +114,11 @@ class RollingZScoreDetector(Detector):
     def parameters(self) -> dict:
         return {"window_hours": 24, "minimum_history": MIN_GROUP}
 
-    def score(self, data: FeatureSet) -> np.ndarray:
+    def score(self, data: FeatureSet, rows: np.ndarray | slice = EVERY_ROW) -> np.ndarray:
         mean, deviation = previous_stats(data.metrics, DAY, MIN_GROUP)
         z = (data.metrics.values - mean) / np.maximum(deviation, MIN_SCALE)
         size = mean_known(np.abs(np.clip(z, -Z_LIMIT, Z_LIMIT)))
-        return trailing_mean(data.metrics, size[:, None], SMOOTHING)[:, 0]
+        return trailing_mean(data.metrics, size[:, None], SMOOTHING)[rows, 0]
 
 
 class SeasonalDeviationDetector(Detector):
@@ -121,8 +126,8 @@ class SeasonalDeviationDetector(Detector):
 
     name = "seasonal_deviation"
 
-    def score(self, data: FeatureSet) -> np.ndarray:
-        return mean_known(np.abs(data.smooth))
+    def score(self, data: FeatureSet, rows: np.ndarray | slice = EVERY_ROW) -> np.ndarray:
+        return mean_known(np.abs(data.smooth[rows]))
 
 
 class ModelDetector(Detector):
@@ -140,9 +145,12 @@ class ModelDetector(Detector):
         # O modelo exige numero: desvio desconhecido vale zero, isto e, "como o esperado".
         return np.nan_to_num(data.smooth, nan=0.0)
 
-    def score(self, data: FeatureSet) -> np.ndarray:
-        inputs = self.inputs(data)
-        return -self.model.score_samples(inputs) if len(inputs) else np.empty(0)
+    def score(self, data: FeatureSet, rows: np.ndarray | slice = EVERY_ROW) -> np.ndarray:
+        inputs = self.inputs(data)[rows]
+        return self.score_inputs(inputs) if len(inputs) else np.empty(0)
+
+    def score_inputs(self, inputs: np.ndarray) -> np.ndarray:
+        return -self.model.score_samples(inputs)
 
 
 class IsolationForestDetector(ModelDetector):
@@ -183,6 +191,13 @@ class LofDetector(ModelDetector):
             n_neighbors=neighbors, novelty=True, algorithm="kd_tree", n_jobs=-1
         ).fit(inputs)
         return self
+
+    def score_inputs(self, inputs: np.ndarray) -> np.ndarray:
+        # Em blocos, porque a consulta ocupa memoria proporcional a linhas x vizinhos.
+        blocks = range(0, len(inputs), LOF_BLOCK)
+        return np.concatenate(
+            [super(LofDetector, self).score_inputs(inputs[i : i + LOF_BLOCK]) for i in blocks]
+        )
 
 
 def mean_known(values: np.ndarray) -> np.ndarray:

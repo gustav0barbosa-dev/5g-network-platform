@@ -213,7 +213,7 @@ def evaluate(
     cells = np.unique(metrics.cell[in_range(metrics.time, limits)]).size
     results, detected = {}, {}
     for name, detector in detectors.items():
-        scores = detector.score(data)[rows]
+        scores = detector.score(data, rows)
         detected[name] = detector.detect(scores)
         alerts = build_alerts(cell, time, detected[name], interval)
         results[name] = {
