@@ -83,3 +83,27 @@ def test_simultaneous_different_posts_conflict(payload):
     other = payload | {"new_network": True}
     assert post_together([payload, other]) == [201, 409]
     assert stored(payload)[0] == 70
+
+
+def patch_together(url: str, bodies: list[dict]) -> list[int]:
+    barrier = Barrier(len(bodies))
+
+    def patch(body: dict) -> int:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            barrier.wait()
+            return client.patch(url, json=body).status_code
+
+    with ThreadPoolExecutor(len(bodies)) as pool:
+        return sorted(pool.map(patch, bodies))
+
+
+@pytest.mark.parametrize("targets", [("ACKNOWLEDGED", "ACKNOWLEDGED"), ("RESOLVED", "DISMISSED")])
+def test_simultaneous_status_changes_one_wins(payload, targets):
+    with TestClient(app) as client:
+        assert client.post(URL, json=payload).status_code == 201
+        (incident,) = client.get("/api/v1/incidents", params={"analysis_run_id": payload["id"]}).json()
+        url = f"/api/v1/incidents/{incident['id']}/status"
+        assert patch_together(url, [{"status": target} for target in targets]) == [200, 409]
+        detail = client.get(f"/api/v1/incidents/{incident['id']}").json()
+    operator = [event for event in detail["events"] if event["actor"] == "operator"]
+    assert len(operator) == 1 and operator[0]["to_status"] == detail["status"]
