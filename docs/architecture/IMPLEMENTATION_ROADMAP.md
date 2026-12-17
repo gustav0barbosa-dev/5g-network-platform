@@ -1,13 +1,13 @@
 # Roadmap de implementação
 
-Uma etapa só é concluída com código, testes e documentação. Atualizado em 16/12/2026.
+Uma etapa só é concluída com código, testes e documentação. Atualizado em 17/12/2026.
 
 | Etapa | Branch | Situação |
 |---|---|---|
 | 0. Auditoria e refatoração | `refactor/network-intelligence-foundation` | Implementada; falta decidir sobre `legacy/` |
 | 1. Fundação de dados | `feature/data-ingestion` | Concluída na branch; falta o merge |
 | 2. Network Simulator | `feature/network-simulator` | Concluída na branch; falta o merge |
-| 3. Analytics Engine | `feature/anomaly-detection` | Não iniciada |
+| 3. Analytics Engine | `feature/anomaly-detection` | Concluída na branch; falta o merge |
 | 4. Inteligência operacional | `feature/risk-intelligence` | Não iniciada |
 | 5. Streaming | `feature/kafka-streaming` | Não iniciada |
 | 6. API e frontend | `feature/dashboard` | Não iniciada |
@@ -53,9 +53,14 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 
 ## Etapa 3
 
-- [ ] Features em janelas, sem usar dados futuros
-- [ ] Baseline estatístico (z-score móvel)
-- [ ] Isolation Forest e comparação com o baseline em teste temporal
+Critério: superar o limiar único e medir por tipo, por severidade e por evento, com outage separado.
+
+- [x] Features em janelas, sem usar dados futuros (referência sazonal só do treino, testes de vazamento)
+- [x] Baselines: limiar único, z-score móvel de 24 h e desvio sazonal
+- [x] Isolation Forest e LOF, comparados em divisão temporal, com intervalos por reamostragem de células
+- [x] Teste do `development` e `holdout` como rede nova, uma vez cada
+- [x] Critério atingido: desvio sazonal +0,28 de F1 sobre o limiar único no teste e +0,23 no `holdout`; o Isolation
+  Forest não superou o desvio sazonal ([relatório](../ml/ANOMALY_DETECTION.md))
 
 ## Etapas 4 a 8
 

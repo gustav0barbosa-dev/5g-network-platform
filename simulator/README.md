@@ -55,10 +55,11 @@ Nem todo instante tem linha: cerca de 0,5% das medições se perdem, e `total_ro
 | Arquivo | Uso |
 |---|---|
 | `normal`, `congestion`, `interference`, `outage`, `backhaul` | Desenvolvimento, com um comportamento por vez |
-| `mixed` | Treino e ajuste: severidade 0,3 a 0,7 e duração de 60 a 240 min |
+| `mixed` | Verificações rápidas e calibração do simulador: severidade 0,3 a 0,7 e duração de 60 a 240 min |
+| `development` | Treino, validação e teste da Etapa 3: igual a `mixed`, com 40 células (`DEV`) e seed 314 |
 | `holdout` | **Somente o teste final.** Não use em treino, ajuste de parâmetros nem escolha de limiares |
 
-`holdout` tem outra seed, outro período, outras células e faixas ausentes de `mixed`: 6 eventos leves e curtos
+`holdout` tem outra seed, outro período, outras células e faixas ausentes de `mixed` e `development`: 6 eventos leves e curtos
 (0,1 a 0,25; 15 a 45 min) e 2 fortes e longos (0,75 a 1; 300 a 480 min) por célula e tipo. Olhar o resultado nele e voltar a ajustar o
 modelo já o torna parte do treino.
 
@@ -189,8 +190,8 @@ Na versão 1.0.0, `packet_loss > 0,33` sozinho atingia 0,79 no `mixed`. A versã
 | 2: teto do `loss_spike` de 1,2 para 0,8; do `traffic_surge` de 0,30 para 0,25 | 0,540 | 0,582 | 0,631 | 0,805 |
 
 Um teste mantém o `mixed` dentro das metas. O `holdout` foi medido uma única vez, depois de tudo definido, e não
-motivou nenhum ajuste: A 0,607, B 0,730 e C 0,800. Aqui C treina no próprio `holdout`; o teste da Etapa 3 será outro,
-com o modelo treinado no `mixed`. Nos eventos leves de `interference` e `backhaul_degradation`, C reconhece só 8% a
+motivou nenhum ajuste: A 0,607, B 0,730 e C 0,800. Aqui C treina no próprio `holdout`; na Etapa 3 o modelo foi treinado no
+`development` ([resultado](../docs/ml/ANOMALY_DETECTION.md)). Nos eventos leves de `interference` e `backhaul_degradation`, C reconhece só 8% a
 9% das medições: eles ficam perto do limite do que é possível detectar.
 
 ### Simplificações

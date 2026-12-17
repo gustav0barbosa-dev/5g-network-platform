@@ -12,6 +12,8 @@ Este documento separa o que **existe** do que está **planejado**. O progresso f
 frontend (React, 5173) ──/api──► backend (FastAPI, 8000) ──► PostgreSQL (5432)
                                     ▲
 configuração YAML ──► simulator ────┘ HTTP: células, simulação com gabarito, arquivos de métricas
+                         │
+                         └──► pasta do dataset ──► analytics (network_analytics): artefato, pontuações e alertas
 ```
 
 - Cadastro de regiões e células.
@@ -19,6 +21,8 @@ configuração YAML ──► simulator ────┘ HTTP: células, simulaç
 - Consulta de métricas por célula e período, com filtro opcional por simulação.
 - Registro de simulações com o gabarito das degradações injetadas.
 - Simulador (pacote `network_simulator`, em `simulator/`): `generate` cria os arquivos e `publish` os envia pela API.
+- Detecção de anomalias (pacote `network_analytics`, em `analytics/`): lê as pastas do simulador, sem banco e sem
+  HTTP; `train`, `evaluate` e `detect` pela linha de comando. Ver [`ANOMALY_DETECTION.md`](../ml/ANOMALY_DETECTION.md).
 - Frontend apenas com a base; nenhuma página consome a API.
 
 ## Destino
@@ -40,7 +44,8 @@ CSV / Parquet ────────┘                                       
 | `backend/` | API, regras de negócio, persistência | Conhecer o treino dos modelos |
 | `frontend/` | Visualização | Calcular risco ou anomalia |
 
-`analytics/` será criado quando tiver código (Etapa 3), para não haver pasta vazia sugerindo funcionalidade.
+Hoje `analytics/` lê os arquivos do simulador; ler do banco ou do streaming fica para etapas futuras. Não importa
+código do backend nem do simulador, só conhece o formato das pastas.
 
 ## Decisões
 
