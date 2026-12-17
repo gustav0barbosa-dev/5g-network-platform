@@ -29,7 +29,7 @@ from network_analytics.dataset import (
     load_metrics,
 )
 from network_analytics.detectors import SEED
-from network_analytics.evaluation import RESAMPLES, crosses, duration_band, severity_band
+from network_analytics.evaluation import RESAMPLES, _band_order, crosses, duration_band, severity_band
 
 
 @dataclass(frozen=True)
@@ -185,7 +185,7 @@ def _cut(chosen: list[Record], predicted: np.ndarray, real: np.ndarray, key) -> 
         group["alerts"] += 1
         group["kept"] += int(guess != NORMAL_INDEX)
         group["correct_type"] += int(CLASSES[guess] == record.label)
-    return dict(sorted(groups.items()))
+    return dict(sorted(groups.items(), key=lambda item: _band_order(item[0])))
 
 
 def _bootstrap(data: Examples, predicted: np.ndarray) -> dict[str, list[float]]:
