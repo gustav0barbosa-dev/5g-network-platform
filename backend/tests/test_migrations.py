@@ -21,4 +21,12 @@ def test_migrations_are_reversible(alembic_config, migrated_database):
         "network_metrics",
         "ingestion_batches",
         "ingestion_rejections",
+        "model_versions",
+        "analysis_runs",
+        "anomalies",
+        "risk_assessments",
+        "explanations",
+        "incidents",
+        "incident_anomalies",
+        "incident_events",
     } <= set(inspect(engine).get_table_names())
