@@ -119,3 +119,96 @@ def _minutes(value: float | None) -> str:
 
 def _interval(values: list[float], style: str = ".3f") -> str:
     return f"[{values[0]:{style}}, {values[1]:{style}}]"
+
+
+def format_classifier_trials(trials: list[dict], selected: str, chosen: dict[str, dict]) -> str:
+    rows = []
+    for trial in trials:
+        parameters = ", ".join(f"{k}={v}" for k, v in trial["parameters"].items()) or "-"
+        f1 = trial["validation_macro_f1"]
+        mark = " *" if trial["name"] == selected and _same(trial, chosen[trial["name"]]) else ""
+        rows.append(
+            [
+                trial["name"] + mark,
+                trial["structure"],
+                parameters,
+                f"{f1['confirmation']:.4f}",
+                f"{f1['final']:.4f}",
+                f"{(f1['confirmation'] + f1['final']) / 2:.4f}",
+            ]
+        )
+    return _table(["abordagem", "estrutura", "hiperparâmetros", "confirmation", "final", "média"], rows)
+
+
+def _same(trial: dict, chosen: dict) -> bool:
+    return trial["structure"] == chosen["structure"] and trial["parameters"] == chosen["parameters"]
+
+
+def format_classification(result: dict, risk: dict, selected: str) -> str:
+    lines = [
+        f"{result['alerts']} alertas rotulados "
+        f"({result['real_alerts']} reais, {result['false_alerts']} falsos); "
+        f"{result['cells']} células, {result['days']:.1f} dias",
+    ]
+    for stage in ("confirmation", "final"):
+        rows = []
+        for name, stages in result["approaches"].items():
+            item = stages[stage]
+            rows.append(
+                [
+                    _mark(name, selected),
+                    f"{item['macro_f1']:.3f}",
+                    _interval(item["macro_f1_interval"]),
+                    _number(item["real_correct_type"]),
+                    _number(item["real_kept"]),
+                    _interval(item["real_kept_interval"]),
+                    _number(item["false_discarded"]),
+                    _interval(item["false_discarded_interval"]),
+                    f"{item['events_lost']['lost']}/{item['events_lost']['detected_before']}",
+                    f"{item['false_alerts_per_cell_day']['before']:.3f} → "
+                    f"{item['false_alerts_per_cell_day']['after']:.3f}",
+                ]
+            )
+        header = [
+            "abordagem", "F1 macro", "IC 95%", "tipo certo", "reais mantidos", "IC 95%",
+            "falsos descartados", "IC 95%", "eventos perdidos", "falsos/célula/dia",
+        ]  # fmt: skip
+        lines += ["", f"Momento {stage}", _table(header, rows)]
+        f1_rows = [
+            [_mark(name, selected), *(f"{value:.3f}" for value in stages[stage]["f1"].values())]
+            for name, stages in result["approaches"].items()
+        ]
+        classes = list(next(iter(result["approaches"].values()))[stage]["f1"])
+        lines += ["", "F1 por classe", _table(["abordagem", *classes], f1_rows)]
+        chosen = result["approaches"][selected][stage]
+        matrix = chosen["confusion"]["rows_are_labels"]
+        names = chosen["confusion"]["classes"]
+        lines += [
+            "",
+            f"Matriz de confusão, {selected} (linhas: rótulo; colunas: previsto)",
+            _table(["", *names], [[names[i], *map(str, row)] for i, row in enumerate(matrix)]),
+        ]
+        for cut, title in (("by_severity", "severidade"), ("by_duration", "duração")):
+            rows = [
+                [group, str(g["alerts"]), str(g["kept"]), str(g["correct_type"])]
+                for group, g in chosen[cut].items()
+            ]
+            lines += [
+                "",
+                f"Alertas reais por {title}, {selected}",
+                _table(["", "alertas", "mantidos", "tipo certo"], rows),
+            ]
+    lines += [
+        "",
+        "Risco no momento final (política fixa, sem ajuste)",
+        f"Spearman entre score e severidade injetada: {_number(risk['spearman_score_severity'])} "
+        f"({risk['real_alerts_used']} alertas reais)",
+        _table(
+            ["faixa", "reais", "falsos"],
+            [[band, str(v["real"]), str(v["false"])] for band, v in risk["bands"].items()],
+        ),
+        f"Dos 20 alertas de maior risco, {risk['top20_real']} são reais",
+        "",
+        "* abordagem escolhida na validação",
+    ]
+    return "\n".join(lines)

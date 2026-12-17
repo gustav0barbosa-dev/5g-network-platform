@@ -3,14 +3,33 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
+
 from network_analytics import VERSION
 from network_analytics.artifact import load_artifact, save_artifact
+from network_analytics.classification import evaluate_approaches
+from network_analytics.classifier import Selection
 from network_analytics.dataset import Shares, isoformat, load_answer_key, load_metrics
 from network_analytics.detection import detect, network_reference
 from network_analytics.errors import AnalyticsError
 from network_analytics.evaluation import evaluate
 from network_analytics.features import build_features
-from network_analytics.report import format_alert, format_evaluation, format_trials
+from network_analytics.operational import (
+    analysis_document,
+    analyze_period,
+    load_operational,
+    risk_check,
+    train_classifier,
+    write_analysis,
+)
+from network_analytics.publisher import load_analysis, publish
+from network_analytics.report import (
+    format_alert,
+    format_classification,
+    format_classifier_trials,
+    format_evaluation,
+    format_trials,
+)
 from network_analytics.training import train
 
 
@@ -61,6 +80,31 @@ def _parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--show", type=int, default=3, help="alertas exibidos (padrão: %(default)s)")
     command.set_defaults(run=_detect)
+
+    command = commands.add_parser("train-classifier", help="treina a classificação dos alertas na validação")
+    _artifact_and_dataset(command)
+    command.add_argument("--output", type=Path, required=True, help="pasta do artefato operacional")
+    command.set_defaults(run=_train_classifier)
+
+    command = commands.add_parser("evaluate-classifier", help="mede classificação e risco com o gabarito")
+    _artifact_and_dataset(command)
+    target = command.add_mutually_exclusive_group(required=True)
+    target.add_argument("--split", choices=("validation", "test"), help="partição do dataset de treino")
+    target.add_argument("--new-network", action="store_true", help="outra rede: avalia depois da referência")
+    command.add_argument("--report", type=Path, help="grava também o resultado completo em JSON")
+    command.set_defaults(run=_evaluate_classifier)
+
+    command = commands.add_parser("analyze", help="grava analysis.json: alertas, classe, risco e explicações")
+    _artifact_and_dataset(command)
+    command.add_argument("--output", type=Path, required=True, help="pasta de analysis.json")
+    command.add_argument("--new-network", action="store_true", help="células fora do treino")
+    command.set_defaults(run=_analyze)
+
+    command = commands.add_parser("publish", help="envia analysis.json para a API")
+    command.add_argument("folder", type=Path, help="pasta gerada por analyze")
+    command.add_argument("--api-url", required=True, help="ex.: http://127.0.0.1:8001/api/v1")
+    command.add_argument("--timeout", type=float, default=60, help="segundos (padrão: %(default)s)")
+    command.set_defaults(run=_publish)
     return parser
 
 
@@ -127,3 +171,73 @@ def _detect(options: argparse.Namespace) -> None:
     print(f"Arquivos em {options.output}: scores.parquet e alerts.json")
     for alert in sorted(detected, key=lambda item: -item["max_score"])[: max(0, options.show)]:
         print("\n" + format_alert(alert))
+
+
+def _train_classifier(options: argparse.Namespace) -> None:
+    metadata = train_classifier(options.artifact, options.dataset, options.output)
+    chosen = metadata["approaches"]
+    selected = metadata["selected_approach"]
+    print("Exemplos (congestion, interference, backhaul_degradation, normal_variation):")
+    for split, stages in metadata["examples"]["counts"].items():
+        print(f"  {split}: " + "; ".join(f"{stage} {counts}" for stage, counts in stages.items()))
+    print("\nCombinações comparadas na validação (F1 macro)")
+    print(format_classifier_trials(metadata["trials"], selected, chosen))
+    print("\nMelhor configuração de cada abordagem")
+    for name, item in chosen.items():
+        f1 = item["validation_macro_f1"]
+        print(
+            f"  {name}: {item['structure']}, {item['parameters'] or '-'}; corte {item['cuts']}; "
+            f"F1 macro {f1['confirmation']:.4f} / {f1['final']:.4f}"
+        )
+    print(f"\nAbordagem escolhida: {selected}")
+    print(f"Artefato em {options.output}")
+
+
+def _evaluate_classifier(options: argparse.Namespace) -> None:
+    operational = load_operational(options.artifact)
+    metrics = load_metrics(options.dataset)
+    manifest = metrics.manifest
+    same = manifest.simulation_run_id == operational.metadata["training"]["simulation_run_id"]
+    if options.split and not same:
+        raise AnalyticsError(
+            f"--split {options.split} exige o dataset do treino. Para outra rede, use --new-network"
+        )
+    if options.new_network and same:
+        raise AnalyticsError("Este é o dataset do treino: use --split validation ou --split test")
+    split = options.split or "after_train"
+    limits = operational.detector.shares.range(manifest, split)
+    events = load_answer_key(options.dataset, manifest)
+    collected, results = analyze_period(
+        operational, metrics, limits, new_network=options.new_network, events=events
+    )
+    selection = Selection(operational.approaches, operational.selected, [], {})
+    result = evaluate_approaches(selection, collected, events, limits)
+    risk = risk_check(collected, results, events, limits)
+    if options.report:
+        content = {"simulation_run_id": manifest.simulation_run_id, "split": split, **result, "risk": risk}
+        options.report.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(content, ensure_ascii=False, indent=2)
+        options.report.write_text(text + "\n", encoding="utf-8", newline="\n")
+    print(f"Dataset {manifest.simulation_run_id}")
+    print(f"  {split}: {isoformat(limits[0])} a {isoformat(limits[1])}")
+    print(format_classification(result, risk, operational.selected))
+
+
+def _analyze(options: argparse.Namespace) -> None:
+    operational = load_operational(options.artifact)
+    document = analysis_document(operational, options.dataset, new_network=options.new_network)
+    path = write_analysis(document, options.output)
+    anomalies = document["anomalies"]
+    print(
+        f"Análise {document['id']}: {len(anomalies)} alertas, "
+        f"período {document['started_at']} a {document['ended_at']}"
+    )
+    print(f"Gravada em {path}")
+
+
+def _publish(options: argparse.Namespace) -> None:
+    document = load_analysis(options.folder)
+    with httpx.Client(base_url=options.api_url, timeout=options.timeout) as client:
+        status = publish(document, client)
+    situation = "registrada" if status == 201 else "já estava registrada, sem alterações"
+    print(f"Análise {document['id']} {situation}, com {len(document['anomalies'])} alertas")
