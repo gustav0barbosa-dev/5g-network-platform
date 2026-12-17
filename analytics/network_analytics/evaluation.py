@@ -227,7 +227,7 @@ def evaluate(
             },
         }
     pairs = [(name, "threshold") for name in detectors if name != "threshold"]
-    pairs.append(("isolation_forest", "seasonal_deviation"))
+    pairs += [("isolation_forest", "seasonal_deviation"), ("lof", "seasonal_deviation")]
     intervals, differences = bootstrap(cell, detected, positive, pairs)
     for name, interval_95 in intervals.items():
         results[name]["f1_interval"] = interval_95

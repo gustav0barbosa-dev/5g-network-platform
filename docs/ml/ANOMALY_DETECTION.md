@@ -6,8 +6,9 @@ do futuro?
 **Resposta curta:** a referência sazonal é o que faz a diferença. Com ela, o F1 por medição sobe de 0,42 (limiar
 único) para 0,69 no teste do `development`, e de 0,49 para 0,72 no `holdout`. O Isolation Forest **não superou** a
 estatística sazonal: ficou 0,041 abaixo no teste (IC 95% de -0,063 a -0,020) e empatou no `holdout` (+0,009, IC de
--0,004 a +0,024). O detector escolhido pelo protocolo foi o LOF, melhor no teste (0,751), mas no `holdout` ficou
-igual à estatística sazonal (0,729 contra 0,724). Os dados são sintéticos: os resultados valem para este simulador,
+-0,004 a +0,024). O detector escolhido pelo protocolo foi o LOF, melhor no teste (0,751, +0,058 sobre a
+estatística sazonal) e também em rede nova com eventos da mesma faixa (`replica`, +0,047); no `holdout`, com eventos
+de outra faixa e só 10 células, empatou (+0,005). Veja a [revisão](#revisão-posterior-etapa-4). Os dados são sintéticos: os resultados valem para este simulador,
 não para redes reais.
 
 Como usar e definições de features, detectores e métricas: [`analytics/README.md`](../../analytics/README.md).
@@ -161,19 +162,39 @@ Outage: 33/33 eventos, atraso mediano de 5 minutos, nenhum alerta falso.
 1. Contexto sazonal (célula, hora e tipo de dia) é o que mais acrescenta: +0,28 de F1 no teste e +0,23 no `holdout`,
    com intervalos longe de zero, e menos de metade dos alertas falsos do limiar único.
 2. O Isolation Forest não superou a estatística sazonal: perdeu no teste e empatou no `holdout`.
-3. O LOF, escolhido pelo protocolo, foi o melhor no teste do `development` (0,751), mas em rede nova empatou com a
-   estatística sazonal. Parte da vantagem no teste pode vir de ele ter tido mais configurações comparadas na
-   validação e de o teste ter as mesmas células e faixas do treino.
-4. **Recomendação:** para a Etapa 4, usar o desvio sazonal (`seasonal_deviation`) como detector de referência e
-   fonte das explicações: é tão bom quanto os modelos em rede nova, não exige treino além da referência e explica
-   cada alerta diretamente. O LOF fica no artefato como o detector escolhido pelo protocolo; trocar exige repetir a
-   escolha na validação, não o teste.
+3. O LOF, escolhido pelo protocolo, foi o melhor no teste do `development` (0,751) e manteve a vantagem em rede
+   nova com eventos da mesma faixa (`replica`). O empate no `holdout` aparece com eventos de outra faixa e só 10
+   células: ele não mostra que o problema é a rede nova (texto corrigido na revisão abaixo).
+4. **Decisão:** o LOF detecta, e o desvio sazonal explica cada alerta, como `detect` já faz.
 5. Para eventos leves e curtos, nenhum método funciona bem; isso exige outra abordagem (janelas menores ou
    supervisão), e não mais ajuste destes detectores.
 
 O critério da Etapa 3, superar o limiar único e medir por tipo, por severidade e por evento com outage separado, foi
 atingido. Nenhum F1 passou de 0,85; o maior foi 0,751. Os dados são sintéticos, e os detectores aprenderam o
 comportamento do simulador.
+
+## Revisão posterior (Etapa 4)
+
+Esta seção foi acrescentada depois do relatório original, com um dataset novo. A versão anterior concluía que o LOF
+empatava com a estatística sazonal em rede nova e recomendava a estatística sazonal como detector. Faltava o intervalo
+da diferença `lof - seasonal_deviation`, agora calculado em `evaluate` com as mesmas reamostras de células:
+
+| Dataset | LOF menos sazonal, F1 | IC 95% |
+|---|---|---|
+| teste do `development` | +0,058 | +0,038 a +0,080 |
+| `holdout` (só este intervalo foi recalculado) | +0,005 | -0,014 a +0,023 |
+| `replica`, rede nova com 40 células | +0,047 | +0,032 a +0,066 |
+
+`replica` (`simulator/configs/replica.yaml`) repete o `development` com seed 90210, outro período e células `REP`,
+avaliado como rede nova. Nele: LOF 0,740 (0,711 a 0,767), estatística sazonal 0,693 (0,657 a 0,725), Isolation
+Forest 0,671 (0,635 a 0,704; -0,022 em relação à sazonal, IC de -0,033 a -0,010), limiar único 0,479; alertas
+falsos por célula e dia: LOF 0,26, sazonal 0,38. Nada foi ajustado: modelos, limiares e hiperparâmetros são os do
+artefato original. `replica` já foi analisado e não serve mais de teste final.
+
+Conclusão revisada: o LOF manteve a vantagem em rede nova com eventos da mesma faixa do treino. O empate do `holdout`
+aparece com eventos de outra faixa (leves e curtos, ou fortes e longos) e só 10 células, então não mostra que o
+problema é a rede nova. A decisão passa a ser: **LOF detecta, e o desvio sazonal explica**. A conclusão sobre o
+Isolation Forest não muda: ele não superou a estatística sazonal em nenhum dos três datasets.
 
 ## Reprodução
 
