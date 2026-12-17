@@ -54,6 +54,25 @@ ruff check . ../scripts
 Os testes usam o banco `network_intelligence_test`, criado na primeira subida do container, no mesmo servidor de
 `DATABASE_URL`. Para usar outro, defina `TEST_DATABASE_URL`; o nome do banco precisa terminar em `_test`.
 
+## Análises e incidentes
+
+`POST /api/v1/analyses` recebe o `analysis.json` de `network_analytics analyze` e grava anomalias, avaliações de
+risco, explicações e incidentes em uma transação. Como em `POST /simulations`: 201 se nova, 200 se idêntica, 409 se o
+id existe com outro conteúdo, 404 para célula ou simulação inexistente, 422 para dado inconsistente (inclusive score
+que não corresponde aos componentes, pela política de risco duplicada em `app/modules/analyses/risk_policy.py`).
+
+| Rota | Uso |
+|---|---|
+| `GET /analyses`, `GET /analyses/{id}` | Análises, com totais por classe e por severidade |
+| `GET /anomalies?analysis_run_id=...` | Filtros por célula, classe atual, período e score mínimo |
+| `GET /anomalies/{id}` | Avaliações com componentes do risco e explicações |
+| `GET /incidents?analysis_run_id=...` | Filtros por status, severidade, célula e região; maior risco primeiro |
+| `GET /incidents/{id}` | Anomalias e histórico em ordem |
+| `PATCH /incidents/{id}/status` | `{"status": "ACKNOWLEDGED", "note": "..."}`; transição inválida ou concorrente: 409 |
+
+As regras de incidente estão em `app/modules/incidents/rules.py` e em
+[`OPERATIONAL_INTELLIGENCE.md`](../docs/ml/OPERATIONAL_INTELLIGENCE.md#incidentes).
+
 ## Alterar o modelo de dados
 
 1. Edite o modelo em `app/modules/...` (um modelo novo deve ser importado em `infrastructure/database/models.py`).

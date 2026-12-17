@@ -1,9 +1,11 @@
 # Analytics
 
-Detecção de anomalias nos datasets do simulador (pacote `network_analytics`). Lê as pastas geradas por
-`network_simulator generate`: não acessa o banco, não expõe HTTP e não importa código do backend nem do simulador.
+Detecção de anomalias, classificação dos alertas, risco e explicações nos datasets do simulador (pacote
+`network_analytics`). Lê as pastas geradas por `network_simulator generate`, não acessa o banco e não importa código
+do backend nem do simulador. Só o comando `publish` fala com a API, por HTTP.
 
-Resultados e conclusão do experimento: [`docs/ml/ANOMALY_DETECTION.md`](../docs/ml/ANOMALY_DETECTION.md).
+Resultados: [`ANOMALY_DETECTION.md`](../docs/ml/ANOMALY_DETECTION.md) (detecção) e
+[`OPERATIONAL_INTELLIGENCE.md`](../docs/ml/OPERATIONAL_INTELLIGENCE.md) (classificação, risco e incidentes).
 
 ## Uso
 
@@ -101,6 +103,30 @@ cruza (zero se o alerta já existia). Alerta falso: não cruza nenhum evento. Al
 certo nem falso. Eventos contam na partição em que começam; medições, na partição em que estão. Intervalos de 95%:
 2.000 reamostras de células (não de medições), as mesmas para todos os detectores.
 
+## Inteligência operacional
+
+```powershell
+python -m network_analytics train-classifier --artifact artifacts/development --dataset ../simulator/output/development --output artifacts/operational
+python -m network_analytics evaluate-classifier --artifact artifacts/operational --dataset ../simulator/output/development --split test --report report.json
+python -m network_analytics evaluate-classifier --artifact artifacts/operational --dataset ../simulator/output/replica --new-network
+python -m network_analytics analyze --artifact artifacts/operational --dataset ../simulator/output/mixed --output output/mixed --new-network
+python -m network_analytics publish output/mixed --api-url http://127.0.0.1:8001/api/v1
+```
+
+| Comando | Faz | Lê o gabarito |
+|---|---|---|
+| `train-classifier` | Transforma os alertas do detector do artefato em exemplos, treina `rules`, `xgboost` e `rules_filtered` no treino e escolhe cortes e abordagem na validação. Não reajusta o detector | Até o fim da validação |
+| `evaluate-classifier` | Mede as três abordagens, o risco e a perda de eventos; rode uma vez por dataset | Sim |
+| `analyze` | Grava `analysis.json`: alertas, classe, risco e explicações nos dois momentos | Não |
+| `publish` | Envia `analysis.json` para `POST /analyses`; repetir não duplica | Não |
+
+O artefato operacional é autocontido: o detector vai copiado para `detector/`, os modelos XGBoost ficam no formato
+JSON nativo (`*.json`, sem pickle) e o `metadata.json` guarda o SHA-256 de todos os arquivos, as tentativas e as
+versões das bibliotecas, inclusive xgboost. O `detector/model.joblib` continua sujeito ao aviso acima. O
+`analysis.json` não depende da hora da execução: a mesma entrada gera os mesmos IDs (uuid5) e os mesmos bytes.
+
+`publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
+
 ## Testes
 
 ```powershell
@@ -112,7 +138,8 @@ grandes. Os de vazamento estão em `tests/test_training.py`, `tests/test_feature
 
 ## Limitações
 
-- Dados sintéticos: os números valem para o simulador, não para redes reais.
+- Dados sintéticos: os números valem para o simulador, não para redes reais. O classificador aprende as regras do
+  simulador.
 - A referência sazonal precisa de semanas de histórico por célula; em rede nova, os primeiros 60% do período só
   servem de referência.
 - Um evento que dura mais que a janela não muda a referência, mas uma degradação permanente durante o treino

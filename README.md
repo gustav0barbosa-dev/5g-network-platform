@@ -16,7 +16,7 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Consulta de métricas por célula e período (API) | Disponível |
 | Simulador de rede, com degradações injetadas e gabarito | Disponível |
 | Detecção de anomalias em datasets do simulador, com avaliação e alertas explicados | Disponível (linha de comando) |
-| Risco e incidentes | Planejado |
+| Classificação dos alertas, risco operacional, explicações e incidentes (API) | Disponível |
 | Streaming com Kafka | Planejado |
 | Dashboard | Planejado; existe apenas a base do frontend |
 
@@ -89,7 +89,16 @@ python -m network_analytics train --dataset ../simulator/output/development --ou
 python -m network_analytics detect --artifact artifacts/development --dataset ../simulator/output/mixed --output output/mixed --new-network
 ```
 
-Uso completo em [`analytics/README.md`](analytics/README.md). Resultado do experimento:
+Classificar, calcular o risco e publicar os incidentes na API (porta 8001 no exemplo):
+
+```powershell
+python -m network_analytics train-classifier --artifact artifacts/development --dataset ../simulator/output/development --output artifacts/operational
+python -m network_analytics analyze --artifact artifacts/operational --dataset ../simulator/output/mixed --output output/mixed --new-network
+python -m network_analytics publish output/mixed --api-url http://127.0.0.1:8001/api/v1
+```
+
+Os incidentes ficam em `GET /api/v1/incidents?analysis_run_id=...`. Uso completo em
+[`analytics/README.md`](analytics/README.md). Resultado do experimento:
 [`docs/ml/ANOMALY_DETECTION.md`](docs/ml/ANOMALY_DETECTION.md). A estatística sazonal supera com folga o limiar único;
 o Isolation Forest não a superou.
 
@@ -112,6 +121,7 @@ o Isolation Forest não a superou.
 - [Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md)
 - [Auditoria do legado](docs/architecture/REFACTORING_AUDIT.md)
 - [Relatório da detecção de anomalias](docs/ml/ANOMALY_DETECTION.md)
+- [Classificação, risco e incidentes](docs/ml/OPERATIONAL_INTELLIGENCE.md)
 - [Dicionário de dados das métricas](docs/data-dictionary/network-metrics.md)
 
 ## Autor

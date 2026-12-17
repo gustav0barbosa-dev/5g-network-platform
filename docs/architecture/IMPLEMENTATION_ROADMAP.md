@@ -8,7 +8,7 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 | 1. Fundação de dados | `feature/data-ingestion` | Concluída na branch; falta o merge |
 | 2. Network Simulator | `feature/network-simulator` | Concluída na branch; falta o merge |
 | 3. Analytics Engine | `feature/anomaly-detection` | Concluída na branch; falta o merge |
-| 4. Inteligência operacional | `feature/risk-intelligence` | Não iniciada |
+| 4. Inteligência operacional | `feature/risk-intelligence` | Concluída na branch; falta o merge |
 | 5. Streaming | `feature/kafka-streaming` | Não iniciada |
 | 6. API e frontend | `feature/dashboard` | Não iniciada |
 | 7. MLOps e observabilidade | a definir | Não iniciada |
@@ -62,6 +62,17 @@ Critério: superar o limiar único e medir por tipo, por severidade e por evento
 - [x] Critério atingido: desvio sazonal +0,28 de F1 sobre o limiar único no teste e +0,23 no `holdout`; o Isolation
   Forest não superou o desvio sazonal ([relatório](../ml/ANOMALY_DETECTION.md))
 
-## Etapas 4 a 8
+## Etapa 4
+
+- [x] Alertas como exemplos de classificação, em confirmation e final, sem dados futuros
+- [x] Classificação: regra, XGBoost e regra filtrada pelo XGBoost, com corte que mantém 95% dos alertas reais
+- [x] Teste do `development`, `replica` e `acceptance`, uma vez cada
+- [x] Risco operacional por política explícita (`risk-v1`), duplicada no backend e testada pelos dois lados
+- [x] Explicações em dois níveis (desvio sazonal; SHAP ou regra) e frase em português
+- [x] `POST /analyses` idempotente, regras de incidente, consultas e mudança de status com bloqueio
+- [x] Correção do relatório da Etapa 3: LOF detecta, desvio sazonal explica
+  ([relatório](../ml/OPERATIONAL_INTELLIGENCE.md))
+
+## Etapas 5 a 8
 
 Seguem o plano técnico. Serão detalhadas ao começar, com base nos resultados anteriores.
