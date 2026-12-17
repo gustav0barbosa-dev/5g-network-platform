@@ -118,3 +118,22 @@ def builder() -> Builder:
 
 def micros(step: int, interval: int = 15) -> int:
     return round((START + timedelta(minutes=interval * step)).timestamp() * 1e6)
+
+
+@pytest.fixture(scope="session")
+def trained_artifact(tmp_path_factory):
+    """Artefato de deteccao treinado em um dataset pequeno, com grades reduzidas."""
+    from network_analytics.artifact import load_artifact, save_artifact
+    from network_analytics.training import train
+
+    folder = (
+        Builder(cells=4, days=14, interval=15).add_typical_events().save(tmp_path_factory.mktemp("dataset"))
+    )
+    result = train(
+        folder,
+        forest_grid=({"n_estimators": 10, "max_samples": 256, "max_features": 1.0},),
+        lof_grid=({"n_neighbors": 20},),
+    )
+    output = tmp_path_factory.mktemp("artifact")
+    save_artifact(result, output)
+    return load_artifact(output), folder

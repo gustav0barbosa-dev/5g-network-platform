@@ -49,6 +49,7 @@ class Manifest:
     cells: tuple[str, ...]
     files: tuple[str, ...]
     total_rows: int
+    region: str = ""  # o simulador grava uma regiao para todas as celulas
 
     def boundary(self, share: float) -> int:
         """Instante em que termina a fracao inicial `share` do periodo."""
@@ -183,6 +184,7 @@ def read_manifest(folder: Path) -> Manifest:
             cells=tuple(sorted(str(cell["cell_code"]) for cell in content["cells"])),
             files=tuple(str(item["name"]) for item in content["files"]),
             total_rows=int(content["total_rows"]),
+            region=_region_name(content.get("region")),
         )
         ZoneInfo(manifest.timezone)
     except (KeyError, TypeError, ValueError, OSError) as exc:
@@ -242,6 +244,10 @@ def isoformat(instant: int) -> str:
 
 def file_hashes(folder: Path, manifest: Manifest) -> dict[str, str]:
     return {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in manifest.files}
+
+
+def _region_name(region) -> str:
+    return f"{region['name']}/{region['state']}" if isinstance(region, dict) and "name" in region else ""
 
 
 def _parse_instant(text: str) -> int:
