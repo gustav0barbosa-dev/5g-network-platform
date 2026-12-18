@@ -1,5 +1,17 @@
 name: network-intelligence
 
+x-backend-environment: &backend-environment
+  ENVIRONMENT: docker
+  DATABASE_URL: postgresql+psycopg://network_intelligence:${POSTGRES_PASSWORD:-network_intelligence}@postgres:5432/network_intelligence
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+# As migracoes rodam na subida do backend; os consumidores esperam por elas e pelos topicos.
+x-worker-dependencies: &worker-dependencies
+  backend:
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -20,9 +32,7 @@ services:
 
   backend:
     build: ./backend
-    environment:
-      ENVIRONMENT: docker
-      DATABASE_URL: postgresql+psycopg://network_intelligence:${POSTGRES_PASSWORD:-network_intelligence}@postgres:5432/network_intelligence
+    environment: *backend-environment
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -75,6 +85,35 @@ services:
       kafka:
         condition: service_healthy
 
+  metrics-consumer:
+    build: ./backend
+    command: ["python", "-m", "app.workers.metrics_consumer"]
+    environment: *backend-environment
+    depends_on: *worker-dependencies
+    restart: unless-stopped
+
+  analysis-consumer:
+    build: ./backend
+    command: ["python", "-m", "app.workers.analysis_consumer"]
+    environment: *backend-environment
+    depends_on: *worker-dependencies
+    restart: unless-stopped
+
+  # Precisa de um artefato treinado em analytics/artifacts/operational, que nao vem no repositorio. Por isso fica
+  # em um perfil a parte: docker compose --profile detector up -d
+  detector:
+    profiles: [detector]
+    build: ./analytics
+    command: ["stream", "--artifact", "/artifact", "--api-url", "http://backend:8000/api/v1", "--state", "/state"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - ${DETECTOR_ARTIFACT:-./analytics/artifacts/operational}:/artifact:ro
+      - detector_state:/state
+    depends_on: *worker-dependencies
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   kafka_data:
+  detector_state:
