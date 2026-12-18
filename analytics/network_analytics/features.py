@@ -85,20 +85,54 @@ class FeatureSet:
     expected: np.ndarray  # mediana sazonal, para explicar a deteccao
 
 
-def build_features(metrics: Metrics, reference: SeasonalReference) -> FeatureSet:
+@dataclass(frozen=True)
+class Carry:
+    """Somas e contagens por celula das medicoes ja descartadas, para as janelas continuarem de onde pararam.
+
+    As medias saem de somas acumuladas desde o inicio da celula. Retomar a soma, em vez de recomeca-la, da o
+    mesmo resultado da serie inteira ate o ultimo bit.
+    """
+
+    total: np.ndarray  # celula x indicador
+    count: np.ndarray
+
+    @classmethod
+    def empty(cls, cells: int) -> "Carry":
+        return cls(np.zeros((cells, len(INDICATORS))), np.zeros((cells, len(INDICATORS))))
+
+
+def build_features(metrics: Metrics, reference: SeasonalReference, carry: Carry | None = None) -> FeatureSet:
     metrics = metrics.select(~metrics.is_outage)
+    z, median = seasonal_deviation(metrics, reference)
+    return FeatureSet(metrics, trailing_mean(metrics, z, SMOOTHING, carry), median)
+
+
+def seasonal_deviation(metrics: Metrics, reference: SeasonalReference) -> tuple[np.ndarray, np.ndarray]:
+    """z-score sazonal limitado, e a mediana esperada."""
     median, scale = reference.lookup(metrics)
-    z = np.clip((metrics.values - median) / scale, -Z_LIMIT, Z_LIMIT)
-    return FeatureSet(metrics, trailing_mean(metrics, z, SMOOTHING), median)
+    return np.clip((metrics.values - median) / scale, -Z_LIMIT, Z_LIMIT), median
 
 
-def trailing_mean(metrics: Metrics, values: np.ndarray, width: int) -> np.ndarray:
+def advance_carry(carry: Carry, dropped: Metrics, reference: SeasonalReference) -> Carry:
+    """Soma ao carry as medicoes mais antigas de cada celula, que deixam de ser guardadas."""
+    total, count = carry.total.copy(), carry.count.copy()
+    dropped = dropped.select(~dropped.is_outage)
+    if len(dropped):
+        z, _ = seasonal_deviation(dropped, reference)
+        for cell, rows in dropped.cell_slices():
+            sums, counts = _cumulative(z[rows], total[cell], count[cell])
+            total[cell], count[cell] = sums[-1], counts[-1]
+    return Carry(total, count)
+
+
+def trailing_mean(metrics: Metrics, values: np.ndarray, width: int, carry: Carry | None = None) -> np.ndarray:
     """Media dos valores conhecidos em (t - width, t], na mesma celula. Janela de tempo, e nao de linhas."""
     result = np.full(values.shape, np.nan)
-    for _, rows in metrics.cell_slices():
+    for cell, rows in metrics.cell_slices():
         time, block = metrics.time[rows], values[rows]
         first = np.searchsorted(time, time - width, side="right")
-        result[rows] = _window_mean(block, first, np.arange(1, time.size + 1))[0]
+        start = (carry.total[cell], carry.count[cell]) if carry else (0, 0)
+        result[rows] = _window_mean(block, first, np.arange(1, time.size + 1), *start)[0]
     return result
 
 
@@ -121,14 +155,22 @@ def previous_stats(metrics: Metrics, width: int, minimum: int) -> tuple[np.ndarr
 _CENTER = np.array([-90, 18, 500, 75, 13, 0, 40, 160, 98])
 
 
-def _window_mean(block: np.ndarray, first: np.ndarray, last: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Media dos valores conhecidos nas linhas [first, last). Somas acumuladas a partir do inicio da celula:
-    o resultado de uma linha nao depende das linhas seguintes nem de outras celulas."""
+def _cumulative(block: np.ndarray, total=0, count=0) -> tuple[np.ndarray, np.ndarray]:
+    """Somas e contagens dos valores conhecidos antes de cada linha, a partir de `total` e `count`."""
     known = ~np.isnan(block)
     shape = (block.shape[0] + 1, *block.shape[1:])
-    total, count = np.zeros(shape), np.zeros(shape)
-    np.cumsum(np.where(known, block, 0), axis=0, out=total[1:])
-    np.cumsum(known, axis=0, out=count[1:])
+    sums, counts = np.empty(shape), np.empty(shape)
+    sums[0], counts[0] = total, count
+    sums[1:], counts[1:] = np.where(known, block, 0), known
+    return np.cumsum(sums, axis=0), np.cumsum(counts, axis=0)
+
+
+def _window_mean(
+    block: np.ndarray, first: np.ndarray, last: np.ndarray, start_total=0, start_count=0
+) -> tuple[np.ndarray, np.ndarray]:
+    """Media dos valores conhecidos nas linhas [first, last). Somas acumuladas a partir do inicio da celula:
+    o resultado de uma linha nao depende das linhas seguintes nem de outras celulas."""
+    total, count = _cumulative(block, start_total, start_count)
     number = count[last] - count[first]
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(number > 0, (total[last] - total[first]) / number, np.nan), number

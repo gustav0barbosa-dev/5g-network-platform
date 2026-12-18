@@ -55,7 +55,10 @@ def collect(
     events: list[Event] | None = None,
 ) -> Collected:
     """Alertas de `limits` com suas variaveis. Sem `events`, nenhum rotulo e lido."""
-    scored = score_period(artifact, metrics, limits, new_network=new_network)
+    return collect_scored(score_period(artifact, metrics, limits, new_network=new_network), events)
+
+
+def collect_scored(scored: Scored, events: list[Event] | None = None) -> Collected:
     records = []
     for case in build_cases(scored):
         x = {} if case.is_outage else {stage: variables(scored, case, stage) for stage in case.moments}

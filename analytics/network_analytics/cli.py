@@ -1,6 +1,10 @@
 import argparse
 import json
+import logging
+import os
+import signal
 import sys
+import threading
 from pathlib import Path
 
 import httpx
@@ -9,7 +13,7 @@ from network_analytics import VERSION
 from network_analytics.artifact import load_artifact, save_artifact
 from network_analytics.classification import evaluate_approaches
 from network_analytics.classifier import Selection
-from network_analytics.dataset import Shares, isoformat, load_answer_key, load_metrics
+from network_analytics.dataset import MINUTE, Shares, isoformat, load_answer_key, load_metrics
 from network_analytics.detection import detect, network_reference
 from network_analytics.errors import AnalyticsError
 from network_analytics.evaluation import evaluate
@@ -105,6 +109,25 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--api-url", required=True, help="ex.: http://127.0.0.1:8001/api/v1")
     command.add_argument("--timeout", type=float, default=60, help="segundos (padrão: %(default)s)")
     command.set_defaults(run=_publish)
+
+    command = commands.add_parser("stream", help="detecção contínua a partir do Kafka; roda até ser parado")
+    command.add_argument("--artifact", type=Path, required=True, help="pasta gerada por train-classifier")
+    command.add_argument("--api-url", required=True, help="de onde vêm período e células da simulação")
+    command.add_argument("--state", type=Path, required=True, help="pasta do estado, usada ao reiniciar")
+    command.add_argument(
+        "--bootstrap-servers", default=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:29092")
+    )
+    command.add_argument("--metrics-topic", default="network-metrics", help="padrão: %(default)s")
+    command.add_argument("--results-topic", default="analysis-results", help="padrão: %(default)s")
+    command.add_argument("--group", default="network-intelligence-detector", help="padrão: %(default)s")
+    command.add_argument(
+        "--tolerance-minutes",
+        type=int,
+        default=10,
+        help="atraso aceito, em minutos dos dados (padrão: %(default)s)",
+    )
+    command.add_argument("--timeout", type=float, default=30, help="da API, segundos (padrão: %(default)s)")
+    command.set_defaults(run=_stream)
     return parser
 
 
@@ -241,3 +264,30 @@ def _publish(options: argparse.Namespace) -> None:
         status = publish(document, client)
     situation = "registrada" if status == 201 else "já estava registrada, sem alterações"
     print(f"Análise {document['id']} {situation}, com {len(document['anomalies'])} alertas")
+
+
+def _stream(options: argparse.Namespace) -> None:
+    # So aqui: os outros comandos nao precisam do cliente do Kafka.
+    from network_analytics.live import Options, run_stream
+
+    if options.tolerance_minutes < 0:
+        raise AnalyticsError("--tolerance-minutes não pode ser negativo")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    stopping = threading.Event()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stopping.set())
+    with httpx.Client(base_url=options.api_url, timeout=options.timeout) as client:
+        run_stream(
+            load_operational(options.artifact),
+            client,
+            Options(
+                servers=options.bootstrap_servers,
+                metrics_topic=options.metrics_topic,
+                results_topic=options.results_topic,
+                group=options.group,
+                state=options.state,
+                tolerance=options.tolerance_minutes * MINUTE,
+            ),
+            stopping,
+        )
