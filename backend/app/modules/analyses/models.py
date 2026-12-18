@@ -39,6 +39,16 @@ class ExplanationMethod(StrEnum):
     RULES = "rules"
 
 
+class AnalysisMode(StrEnum):
+    BATCH = "batch"
+    STREAM = "stream"
+
+
+class AnalysisStatus(StrEnum):
+    RUNNING = "running"
+    COMPLETED = "completed"
+
+
 class ModelVersion(EntityMixin, Base):
     __tablename__ = "model_versions"
 
@@ -49,10 +59,17 @@ class ModelVersion(EntityMixin, Base):
 
 
 class AnalysisRun(EntityMixin, Base):
-    """started_at e ended_at delimitam o periodo analisado, e nao a hora em que a analise rodou."""
+    """started_at e ended_at delimitam o periodo analisado, e nao a hora em que a analise rodou.
+
+    Em lote, a analise chega inteira e nao muda. Continua (stream), ela cresce ate ser concluida.
+    """
 
     __tablename__ = "analysis_runs"
-    __table_args__ = (CheckConstraint("ended_at > started_at", name="period"),)
+    __table_args__ = (
+        CheckConstraint("ended_at > started_at", name="period"),
+        CheckConstraint("(mode = 'batch') = (content_sha256 IS NOT NULL)", name="content_only_for_batch"),
+        CheckConstraint("mode = 'stream' OR status = 'completed'", name="batch_is_completed"),
+    )
 
     model_version_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("model_versions.id", ondelete="RESTRICT"), index=True
@@ -64,7 +81,16 @@ class AnalysisRun(EntityMixin, Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # SHA-256 do conteudo recebido: diferencia o reenvio identico (200) do conflito (409).
-    content_sha256: Mapped[str] = mapped_column(String(64))
+    # Nulo na analise continua, cujo conteudo e conferido anomalia por anomalia.
+    content_sha256: Mapped[str | None] = mapped_column(String(64))
+    mode: Mapped[AnalysisMode] = mapped_column(
+        string_enum(AnalysisMode, "mode"), default=AnalysisMode.BATCH, server_default=AnalysisMode.BATCH
+    )
+    status: Mapped[AnalysisStatus] = mapped_column(
+        string_enum(AnalysisStatus, "status"),
+        default=AnalysisStatus.COMPLETED,
+        server_default=AnalysisStatus.COMPLETED,
+    )
 
 
 class Anomaly(EntityMixin, Base):
