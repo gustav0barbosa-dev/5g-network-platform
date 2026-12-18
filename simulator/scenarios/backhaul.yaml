@@ -1,9 +1,9 @@
-# Degradação de backhaul 8 horas depois do início da transmissão. Os minutos contam do primeiro instante
-# transmitido e precisam cair em um instante de medição.
+# Para o dataset development. Degradação de backhaul 8 horas depois do início da transmissão. Os minutos contam do
+# primeiro instante transmitido e precisam cair em um instante de medição.
 scenario: backhaul-ao-vivo
 keep_events: false # false: rede normal, só com as degradações abaixo
 events:
-  - cell_code: SIM-003
+  - cell_code: DEV-003
     event_type: backhaul_degradation
     severity: 0.7
     after_minutes: 480

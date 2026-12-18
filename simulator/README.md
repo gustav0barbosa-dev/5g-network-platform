@@ -36,6 +36,26 @@ O envio segue a ordem células, simulação com gabarito, métricas. Pode ser re
 rode de novo, e o que já foi recebido aparece como `duplicated`. Linha rejeitada interrompe o envio com os motivos e
 código de saída 1.
 
+### Transmitir pelo Kafka
+
+```powershell
+python -m network_simulator stream output/development --api-url http://127.0.0.1:8000/api/v1 --create-cells --speed 60x --hours 12
+```
+
+Registra células, simulação e gabarito pela API e transmite as medições em ordem de tempo. Só termina depois de o
+Kafka confirmar cada uma. Interrompido, pode ser repetido: o `event_id` é o mesmo.
+
+| Opção de `stream` | Efeito |
+|---|---|
+| `--speed` | `realtime`, `max` ou um fator, como `60x` (padrão): 1 minuto simulado por segundo |
+| `--start`, `--hours` | Transmite só um trecho do dataset |
+| `--scenario`, `--output` | Injeta as degradações de um YAML ([exemplo](scenarios/backhaul.yaml)), contadas do início da transmissão, e grava o dataset resultante com o gabarito |
+| `--duplicate`, `--delay`, `--delay-minutes`, `--out-of-order` | Defeitos de entrega em uma fração dos eventos, para testar os consumidores |
+| `--bootstrap-servers`, `--topic` | Padrão: `KAFKA_BOOTSTRAP_SERVERS` ou `127.0.0.1:29092`, e `network-metrics` |
+
+Com `--scenario`, é outra simulação, com outro id. Fora das janelas injetadas, os valores são os do dataset original
+(`keep_events: false` também retira as degradações dele).
+
 ## Arquivos gerados
 
 | Arquivo | Conteúdo |

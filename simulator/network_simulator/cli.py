@@ -73,18 +73,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     live.add_argument("--topic", default=TOPIC, help="padrão: %(default)s")
     live.add_argument("--speed", type=_speed, default="60x", help="realtime, max ou 60x (padrão)")
-    live.add_argument(
-        "--start", type=_instant, help="primeira medição, ISO 8601 com fuso"
-    )
+    live.add_argument("--start", type=_instant, help="primeira medição, ISO 8601 com fuso")
     live.add_argument("--hours", type=_positive, help="duração em horas simuladas (padrão: até o fim)")
     live.add_argument("--scenario", type=Path, help="YAML com degradações a injetar durante a transmissão")
     live.add_argument("--output", type=Path, help="com --scenario: pasta do dataset resultante")
     chaos = live.add_argument_group("defeitos de entrega, para testar os consumidores")
     chaos.add_argument("--duplicate", type=_fraction, default=0, help="fração dos eventos enviada duas vezes")
     chaos.add_argument("--delay", type=_fraction, default=0, help="fração dos eventos enviada com atraso")
-    chaos.add_argument(
-        "--delay-minutes", type=int, default=10, help="atraso simulado (padrão: 10)"
-    )
+    chaos.add_argument("--delay-minutes", type=int, default=10, help="atraso simulado (padrão: 10)")
     chaos.add_argument(
         "--out-of-order", type=_fraction, default=0, help="fração enviada depois da medição seguinte"
     )
