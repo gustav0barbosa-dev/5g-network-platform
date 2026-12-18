@@ -1,0 +1,207 @@
+{
+  "$defs": {
+    "MetricSource": {
+      "enum": [
+        "simulator",
+        "batch"
+      ],
+      "title": "MetricSource",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "event_id": {
+      "description": "Gerado na origem; chave de idempotência da ingestão",
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "cell_code": {
+      "maxLength": 50,
+      "minLength": 3,
+      "pattern": "^[A-Z0-9-]+$",
+      "title": "Cell Code",
+      "type": "string"
+    },
+    "timestamp": {
+      "description": "Instante da medição, com fuso; normalizado para UTC",
+      "format": "date-time",
+      "title": "Timestamp",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/MetricSource"
+    },
+    "simulation_run_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Obrigatório quando source=simulator",
+      "title": "Simulation Run Id"
+    },
+    "rsrp": {
+      "anyOf": [
+        {
+          "maximum": -31,
+          "minimum": -156,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "SS-RSRP médio, dBm",
+      "title": "Rsrp"
+    },
+    "sinr": {
+      "anyOf": [
+        {
+          "maximum": 40,
+          "minimum": -23,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "SS-SINR médio, dB",
+      "title": "Sinr"
+    },
+    "throughput_dl": {
+      "anyOf": [
+        {
+          "maximum": 20000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Mbps",
+      "title": "Throughput Dl"
+    },
+    "throughput_ul": {
+      "anyOf": [
+        {
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Mbps",
+      "title": "Throughput Ul"
+    },
+    "latency_ms": {
+      "anyOf": [
+        {
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Ida e volta, ms",
+      "title": "Latency Ms"
+    },
+    "packet_loss": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "%",
+      "title": "Packet Loss"
+    },
+    "prb_utilization": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "%",
+      "title": "Prb Utilization"
+    },
+    "active_connections": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Usuários conectados",
+      "title": "Active Connections"
+    },
+    "handover_success_rate": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "%; nulo se não houve tentativa de handover na janela",
+      "title": "Handover Success Rate"
+    },
+    "availability": {
+      "description": "% do intervalo em que a célula esteve disponível",
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Availability",
+      "type": "number"
+    }
+  },
+  "required": [
+    "event_id",
+    "cell_code",
+    "timestamp",
+    "source",
+    "availability"
+  ],
+  "title": "NetworkMetricEvent",
+  "type": "object"
+}

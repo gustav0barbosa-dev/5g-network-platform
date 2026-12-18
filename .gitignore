@@ -46,3 +46,7 @@ crash.log
 
 # Docker
 docker-compose.override.yml
+
+# Ferramentas Python
+.pytest_cache/
+.ruff_cache/

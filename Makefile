@@ -1,0 +1,21 @@
+# Atalhos para Linux/macOS/WSL. No Windows (CMD), use os comandos equivalentes do README.
+.PHONY: up down test lint migrate contracts
+
+up:
+	docker compose up -d --build
+
+down:
+	docker compose down
+
+test:
+	cd backend && python -m pytest
+
+lint:
+	cd backend && ruff check . ../scripts && ruff format --check . ../scripts
+	cd frontend && npm run lint
+
+migrate:
+	cd backend && alembic upgrade head
+
+contracts:
+	python scripts/export_contracts.py
