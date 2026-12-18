@@ -17,7 +17,7 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Simulador de rede, com degradações injetadas e gabarito | Disponível |
 | Detecção de anomalias em datasets do simulador, com avaliação e alertas explicados | Disponível (linha de comando) |
 | Classificação dos alertas, risco operacional, explicações e incidentes (API) | Disponível |
-| Streaming com Kafka | Planejado |
+| Streaming com Kafka: transmissão, gravação, detecção contínua e incidentes | Disponível |
 | Dashboard | Planejado; existe apenas a base do frontend |
 
 ## Como executar
@@ -39,8 +39,8 @@ npm install
 npm run dev
 ```
 
-Portas ocupadas? Copie `.env.example` para `.env` e mude `POSTGRES_PORT` e `BACKEND_PORT` (por exemplo, 5433 e
-8001). Nesse caso, quem roda fora do Docker também precisa saber a porta: `backend/.env` e `frontend/.env`, como
+Portas ocupadas? Copie `.env.example` para `.env` e mude `POSTGRES_PORT`, `BACKEND_PORT` e `KAFKA_PORT` (por
+exemplo, 5433, 8001 e 29093). Nesse caso, quem roda fora do Docker também precisa saber a porta: `backend/.env` e `frontend/.env`, como
 explicado em [Portas diferentes](backend/README.md#portas-diferentes).
 
 Desenvolvimento e testes do backend: [`backend/README.md`](backend/README.md).
@@ -102,6 +102,19 @@ Os incidentes ficam em `GET /api/v1/incidents?analysis_run_id=...`. Uso completo
 [`docs/ml/ANOMALY_DETECTION.md`](docs/ml/ANOMALY_DETECTION.md). A estatística sazonal supera com folga o limiar único;
 o Isolation Forest não a superou.
 
+## Transmitir ao vivo
+
+Com um artefato em `analytics/artifacts/operational` (seção anterior), na raiz e depois em `simulator`:
+
+```powershell
+docker compose --profile detector up -d --build
+cd simulator
+python -m network_simulator stream output/development --api-url http://127.0.0.1:8000/api/v1 --create-cells --speed 60x --hours 12 --scenario scenarios/backhaul.yaml --output output/ao-vivo
+```
+
+A rede começa normal, e uma degradação de backhaul surge 8 minutos depois. Garantias, medidas e limitações:
+[`STREAMING.md`](docs/architecture/STREAMING.md).
+
 ## Estrutura
 
 | Pasta | Conteúdo |
@@ -110,6 +123,7 @@ o Isolation Forest não a superou.
 | `simulator/` | Gerador de datasets 5G sintéticos |
 | `analytics/` | Detecção de anomalias: features, detectores, avaliação |
 | `frontend/` | React, TypeScript e Vite |
+| `integration/` | Testes do conjunto, com Kafka e PostgreSQL reais |
 | `infra/` | Configuração dos serviços de apoio |
 | `docs/` | Arquitetura, dicionário de dados e relatórios de ML |
 | `scripts/` | Utilitários de desenvolvimento |
@@ -118,6 +132,7 @@ o Isolation Forest não a superou.
 ## Documentação
 
 - [Arquitetura e decisões técnicas](docs/architecture/SYSTEM_ARCHITECTURE.md)
+- [Streaming: garantias, marca d'água e limitações](docs/architecture/STREAMING.md)
 - [Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md)
 - [Auditoria do legado](docs/architecture/REFACTORING_AUDIT.md)
 - [Relatório da detecção de anomalias](docs/ml/ANOMALY_DETECTION.md)

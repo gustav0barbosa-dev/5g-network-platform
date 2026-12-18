@@ -198,4 +198,5 @@ descartados pelo sistema.
 - Os pesos do risco são uma decisão de projeto, não uma estimativa. A severidade injetada não é uma medida de risco
   operacional.
 - O spread considera uma região por dataset, como o simulador gera; o backend não recalcula o spread.
-- As regras de incidente rodam uma vez, no registro da análise. Não há tempo real (Etapa 5).
+- Na análise em lote, as regras de incidente rodam uma vez, no registro. Na contínua, a cada avaliação, com o mesmo
+  resultado ([`STREAMING.md`](../architecture/STREAMING.md)).

@@ -9,7 +9,8 @@ API da plataforma: Python 3.12, FastAPI, SQLAlchemy 2 e Alembic sobre PostgreSQL
 | `app/core/` | Configuração, logging e formato único de erros |
 | `app/api/` | Rotas HTTP, sem regra de negócio |
 | `app/modules/<domínio>/` | Modelo, schemas e regras de cada domínio |
-| `app/infrastructure/` | Banco de dados (e, na Etapa 5, mensageria) |
+| `app/workers/` | Consumidores do Kafka, em processos separados da API |
+| `app/infrastructure/` | Banco de dados |
 | `alembic/` | Migrações; única forma de alterar o banco |
 | `tests/` | Testes contra um PostgreSQL real |
 
@@ -72,6 +73,17 @@ que não corresponde aos componentes, pela política de risco duplicada em `app/
 
 As regras de incidente estão em `app/modules/incidents/rules.py` e em
 [`OPERATIONAL_INTELLIGENCE.md`](../docs/ml/OPERATIONAL_INTELLIGENCE.md#incidentes).
+
+## Consumidores do Kafka
+
+```
+python -m app.workers.metrics_consumer    # network-metrics → network_metrics
+python -m app.workers.analysis_consumer   # analysis-results → anomalias e incidentes
+```
+
+No Compose são os serviços `metrics-consumer` e `analysis-consumer`. O endereço vem de `KAFKA_BOOTSTRAP_SERVERS`
+(padrão: `127.0.0.1:29092`). O offset só é confirmado depois do commit no banco; mensagens recusadas vão para o DLQ
+com o motivo. Garantias em [`STREAMING.md`](../docs/architecture/STREAMING.md).
 
 ## Alterar o modelo de dados
 
