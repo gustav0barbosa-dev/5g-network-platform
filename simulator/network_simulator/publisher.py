@@ -5,7 +5,8 @@ for interrompido, basta rodar de novo.
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,9 +52,22 @@ def publish(
     report: Callable[[str], None] = print,
 ) -> dict[str, int]:
     """O client precisa ter base_url apontando para /api/v1. Devolve os totais de linhas."""
+    register(dataset, client, create_cells=create_cells, report=report)
+    with _expected_format():
+        return _send_files(_Api(client), dataset.files, report)
+
+
+def register(
+    dataset: StoredDataset,
+    client: httpx.Client,
+    *,
+    create_cells: bool = False,
+    report: Callable[[str], None] = print,
+) -> None:
+    """Celulas, simulacao e gabarito, sem as metricas. Tambem e o primeiro passo da transmissao."""
     api = _Api(client)
     manifest = dataset.manifest
-    try:
+    with _expected_format():
         _ensure_cells(api, manifest, create_cells, report)
         status, _ = api.request(
             "POST",
@@ -69,7 +83,12 @@ def publish(
         )
         situation = "registrada" if status == 201 else "já estava registrada"
         report(f"Simulação {manifest['simulation_run_id']} {situation}, com {len(dataset.events)} eventos")
-        return _send_files(api, dataset.files, report)
+
+
+@contextmanager
+def _expected_format() -> Iterator[None]:
+    try:
+        yield
     except (KeyError, TypeError) as exc:
         # JSON valido, mas sem os campos esperados: manifesto de outra versao ou endereco de outro servico.
         raise SimulatorError(
