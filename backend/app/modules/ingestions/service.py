@@ -61,7 +61,7 @@ def ingest_file(session: Session, filename: str, file: BinaryIO) -> IngestionBat
     try:
         session.add(batch)
         session.flush()
-        batch.accepted = _insert_metrics(session, batch.id, metrics)
+        batch.accepted = insert_metrics(session, metrics, batch_id=batch.id)
         batch.duplicated = len(metrics) - batch.accepted
         _insert_rejections(session, batch.id, rejections)
         session.commit()
@@ -147,28 +147,35 @@ def _derive_event_id(event: NetworkMetricEvent) -> uuid.UUID:
 def _resolve_references(
     session: Session, events: list[tuple[int, NetworkMetricEvent]], rows: list[Row]
 ) -> tuple[list[dict[str, Any]], list[Rejection]]:
+    metrics, unknown = resolve_references(session, events)
+    return metrics, [
+        Rejection(number, code, field, message, rows[number - 1]) for number, code, field, message in unknown
+    ]
+
+
+def resolve_references(
+    session: Session, events: list[tuple[int, NetworkMetricEvent]]
+) -> tuple[list[dict[str, Any]], list[tuple[int, str, str, str]]]:
+    """Linhas prontas para gravar e, por evento sem celula ou simulacao, (numero, codigo, campo, mensagem)."""
     cell_ids = find_cell_ids(session, {event.cell_code for _, event in events})
     run_ids = _find_simulation_runs(
         session, {event.simulation_run_id for _, event in events if event.simulation_run_id}
     )
 
-    metrics, rejections = [], []
-    for row_number, event in events:
-        row = rows[row_number - 1]
+    metrics, unknown = [], []
+    for number, event in events:
         found = True
         if event.cell_code not in cell_ids:
             found = False
             message = f"Célula não encontrada: {event.cell_code}"
-            rejections.append(Rejection(row_number, "cell_not_found", "cell_code", message, row))
+            unknown.append((number, "cell_not_found", "cell_code", message))
         if event.simulation_run_id and event.simulation_run_id not in run_ids:
             found = False
             message = f"Simulação não encontrada: {event.simulation_run_id}"
-            rejections.append(
-                Rejection(row_number, "simulation_run_not_found", "simulation_run_id", message, row)
-            )
+            unknown.append((number, "simulation_run_not_found", "simulation_run_id", message))
         if found:
             metrics.append({**event.model_dump(exclude={"cell_code"}), "cell_id": cell_ids[event.cell_code]})
-    return metrics, rejections
+    return metrics, unknown
 
 
 def _find_simulation_runs(session: Session, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
@@ -176,7 +183,10 @@ def _find_simulation_runs(session: Session, ids: Iterable[uuid.UUID]) -> set[uui
     return set(session.scalars(query))
 
 
-def _insert_metrics(session: Session, batch_id: uuid.UUID, metrics: list[dict[str, Any]]) -> int:
+def insert_metrics(
+    session: Session, metrics: list[dict[str, Any]], *, batch_id: uuid.UUID | None = None
+) -> int:
+    """Insercao idempotente, igual para lote e streaming. Devolve quantas medicoes eram novas."""
     # Mesma ordem em todas as importacoes: sem isso, duas simultaneas com dados em comum entram em deadlock.
     # A ordenacao e estavel: entre repeticoes da mesma medicao no arquivo, continua valendo a primeira.
     metrics = sorted(metrics, key=_measurement_key)

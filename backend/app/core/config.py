@@ -17,5 +17,13 @@ class Settings(BaseSettings):
     INGESTION_MAX_FILE_MB: int = Field(default=20, gt=0)
     INGESTION_MAX_ROWS: int = Field(default=100_000, gt=0)
 
+    KAFKA_BOOTSTRAP_SERVERS: str = "127.0.0.1:29092"
+    KAFKA_METRICS_TOPIC: str = "network-metrics"
+    KAFKA_METRICS_DLQ_TOPIC: str = "network-metrics-dlq"
+    KAFKA_ANALYSIS_TOPIC: str = "analysis-results"
+    KAFKA_ANALYSIS_DLQ_TOPIC: str = "analysis-results-dlq"
+    KAFKA_GROUP_PREFIX: str = "network-intelligence"
+    KAFKA_BATCH_SIZE: int = Field(default=1000, gt=0)
+
 
 settings = Settings()
