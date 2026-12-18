@@ -1,10 +1,11 @@
 """Vazao e latencia de uma simulacao ja transmitida, a partir do banco e do Kafka.
 
-Uso: python measure.py ID_DA_SIMULACAO, com KAFKA_BOOTSTRAP_SERVERS e DATABASE_URL (postgresql://...) definidos.
+Uso: python measure.py ID_DA_SIMULACAO, com KAFKA_BOOTSTRAP_SERVERS e DATABASE_URL
+(postgresql://...) definidos.
 
 Latencia: do envio da medicao que abriu o incidente (hora gravada na mensagem do Kafka) ate a criacao dele no
-banco. Inclui a espera da marca d'agua. Os relogios do Kafka e do banco precisam ser o mesmo, como em uma maquina
-so.
+banco. Inclui a espera da marca d'agua. Os relogios do Kafka e do banco precisam ser o mesmo, como em
+uma maquina so.
 """
 
 import json
@@ -81,7 +82,8 @@ def main(run_id: str) -> None:
         if moment := sent.get((cell, opened)):
             waits.append((created - moment).total_seconds())
             if len(incidents) <= 10:
-                print(f"  {cell} {classification} {severity}, aberto em {opened:%d/%m %H:%M}: {waits[-1]:.1f} s")
+                label = f"{cell} {classification} {severity}"
+                print(f"  {label}, aberto em {opened:%d/%m %H:%M}: {waits[-1]:.1f} s")
     if waits:
         middle, high = np.percentile(waits, [50, 95])
         print(f"Da medição ao incidente, {len(waits)} incidentes: ", end="")

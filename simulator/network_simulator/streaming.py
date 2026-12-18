@@ -1,7 +1,7 @@
 """Transmite um dataset gerado para o Kafka, no ritmo escolhido.
 
 O simulador registra a simulacao e o gabarito pela API antes do primeiro evento, como no envio em lote.
-Depois do ultimo, grava em cada particao uma marca de fim: sem ela, o detector esperaria mais dados para sempre.
+Depois do ultimo, grava em cada particao uma marca de fim: sem ela, o detector esperaria mais dados sempre.
 """
 
 import json
