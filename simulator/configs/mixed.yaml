@@ -1,4 +1,4 @@
-# Todos os tipos de degradação. Dataset de TREINO e de ajuste dos modelos da Etapa 3.
+# Todos os tipos de degradação, em poucas células. Para verificações rápidas e para calibrar o simulador.
 scenario: mixed
 seed: 42
 start: 2026-01-05T00:00:00-03:00

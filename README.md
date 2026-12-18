@@ -15,7 +15,8 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Ingestão de métricas em CSV e Parquet, com relatório de rejeições (API) | Disponível |
 | Consulta de métricas por célula e período (API) | Disponível |
 | Simulador de rede, com degradações injetadas e gabarito | Disponível |
-| Detecção de anomalias, risco e explicabilidade | Planejado |
+| Detecção de anomalias em datasets do simulador, com avaliação e alertas explicados | Disponível (linha de comando) |
+| Classificação dos alertas, risco operacional, explicações e incidentes (API) | Disponível |
 | Streaming com Kafka | Planejado |
 | Dashboard | Planejado; existe apenas a base do frontend |
 
@@ -77,15 +78,40 @@ São 10 células por 30 dias, com 160 degradações. O gabarito fica em `GET /ap
 as métricas de uma simulação, em `GET /api/v1/metrics?cell_id=...&simulation_run_id=...`. Os dados
 são sintéticos; modelo, cenários e limitações estão em [`simulator/README.md`](simulator/README.md).
 
+## Detectar anomalias
+
+Dentro de `analytics`, com Python 3.12 (o dataset `development` é gerado como acima, com
+`configs/development.yaml`):
+
+```powershell
+pip install -r requirements.txt
+python -m network_analytics train --dataset ../simulator/output/development --output artifacts/development
+python -m network_analytics detect --artifact artifacts/development --dataset ../simulator/output/mixed --output output/mixed --new-network
+```
+
+Classificar, calcular o risco e publicar os incidentes na API (porta 8001 no exemplo):
+
+```powershell
+python -m network_analytics train-classifier --artifact artifacts/development --dataset ../simulator/output/development --output artifacts/operational
+python -m network_analytics analyze --artifact artifacts/operational --dataset ../simulator/output/mixed --output output/mixed --new-network
+python -m network_analytics publish output/mixed --api-url http://127.0.0.1:8001/api/v1
+```
+
+Os incidentes ficam em `GET /api/v1/incidents?analysis_run_id=...`. Uso completo em
+[`analytics/README.md`](analytics/README.md). Resultado do experimento:
+[`docs/ml/ANOMALY_DETECTION.md`](docs/ml/ANOMALY_DETECTION.md). A estatística sazonal supera com folga o limiar único;
+o Isolation Forest não a superou.
+
 ## Estrutura
 
 | Pasta | Conteúdo |
 |---|---|
 | `backend/` | API em FastAPI, SQLAlchemy e Alembic |
 | `simulator/` | Gerador de datasets 5G sintéticos |
+| `analytics/` | Detecção de anomalias: features, detectores, avaliação |
 | `frontend/` | React, TypeScript e Vite |
 | `infra/` | Configuração dos serviços de apoio |
-| `docs/` | Arquitetura e dicionário de dados |
+| `docs/` | Arquitetura, dicionário de dados e relatórios de ML |
 | `scripts/` | Utilitários de desenvolvimento |
 | `legacy/` | Serviços Java da primeira versão, fora de uso |
 
@@ -94,6 +120,8 @@ são sintéticos; modelo, cenários e limitações estão em [`simulator/README.
 - [Arquitetura e decisões técnicas](docs/architecture/SYSTEM_ARCHITECTURE.md)
 - [Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md)
 - [Auditoria do legado](docs/architecture/REFACTORING_AUDIT.md)
+- [Relatório da detecção de anomalias](docs/ml/ANOMALY_DETECTION.md)
+- [Classificação, risco e incidentes](docs/ml/OPERATIONAL_INTELLIGENCE.md)
 - [Dicionário de dados das métricas](docs/data-dictionary/network-metrics.md)
 
 ## Autor

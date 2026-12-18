@@ -10,10 +10,12 @@ down:
 test:
 	cd backend && python -m pytest
 	cd simulator && python -m pytest
+	cd analytics && python -m pytest
 
 lint:
 	cd backend && ruff check . ../scripts && ruff format --check . ../scripts
 	cd simulator && ruff check . && ruff format --check .
+	cd analytics && ruff check . && ruff format --check .
 	cd frontend && npm run lint
 
 migrate:

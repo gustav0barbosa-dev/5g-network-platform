@@ -12,6 +12,9 @@ Este documento separa o que **existe** do que está **planejado**. O progresso f
 frontend (React, 5173) ──/api──► backend (FastAPI, 8000) ──► PostgreSQL (5432)
                                     ▲
 configuração YAML ──► simulator ────┘ HTTP: células, simulação com gabarito, arquivos de métricas
+                         │
+                         └──► pasta do dataset ──► analytics (network_analytics) ──HTTP: analysis.json──► backend
+                                                   detector ► classe ► risco ► explicação     incidentes
 ```
 
 - Cadastro de regiões e células.
@@ -19,6 +22,11 @@ configuração YAML ──► simulator ────┘ HTTP: células, simulaç
 - Consulta de métricas por célula e período, com filtro opcional por simulação.
 - Registro de simulações com o gabarito das degradações injetadas.
 - Simulador (pacote `network_simulator`, em `simulator/`): `generate` cria os arquivos e `publish` os envia pela API.
+- Detecção de anomalias (pacote `network_analytics`, em `analytics/`): lê as pastas do simulador, sem banco e sem
+  HTTP; `train`, `evaluate` e `detect` pela linha de comando. Ver [`ANOMALY_DETECTION.md`](../ml/ANOMALY_DETECTION.md).
+- Inteligência operacional: `analytics` classifica os alertas, calcula o risco e explica; `publish` envia
+  `analysis.json` à API, e o backend valida, grava e aplica as regras de incidente. Ver
+  [`OPERATIONAL_INTELLIGENCE.md`](../ml/OPERATIONAL_INTELLIGENCE.md).
 - Frontend apenas com a base; nenhuma página consome a API.
 
 ## Destino
@@ -40,7 +48,8 @@ CSV / Parquet ────────┘                                       
 | `backend/` | API, regras de negócio, persistência | Conhecer o treino dos modelos |
 | `frontend/` | Visualização | Calcular risco ou anomalia |
 
-`analytics/` será criado quando tiver código (Etapa 3), para não haver pasta vazia sugerindo funcionalidade.
+Hoje `analytics/` lê os arquivos do simulador; ler do banco ou do streaming fica para etapas futuras. Não importa
+código do backend nem do simulador, só conhece o formato das pastas.
 
 ## Decisões
 
@@ -60,6 +69,8 @@ CSV / Parquet ────────┘                                       
 | 12 | Simulador sem código em comum com o backend | Produz dados como uma fonte externa: só conhece o contrato e a API |
 | 13 | IDs do simulador derivados da configuração e da versão | Gerar ou publicar de novo não duplica, e todo dataset pode ser recriado |
 | 14 | Gabarito separado das métricas, em `simulation_events` | O rótulo não pode vazar para a entrada dos modelos |
+| 15 | Risco por política explícita, duplicada em analytics e backend | Pesos são decisão de projeto; o backend confere o score sem importar código do analytics |
+| 16 | Incidentes calculados no registro da análise e pertencentes a ela | Outro modelo não mistura incidentes; reenvio idêntico não desfaz o trabalho do operador |
 
 ## Modelo de dados
 
@@ -74,16 +85,23 @@ Implementado:
 | `network_metrics` | id, event_id, cell_id, timestamp, source, schema_version, simulation_run_id, ingestion_batch_id e os 10 indicadores do contrato | `UNIQUE (event_id)`, `UNIQUE NULLS NOT DISTINCT (cell_id, timestamp, simulation_run_id)`, FKs com `RESTRICT`, `CHECK` com os limites do contrato |
 | `ingestion_batches` | id, filename, file_sha256, total_rows, accepted, duplicated, rejected | `CHECK (total_rows = accepted + duplicated + rejected)` |
 | `ingestion_rejections` | id, batch_id, row_number, code, field, message, raw_data | FK para `ingestion_batches` com `CASCADE`, índice em `(batch_id, row_number)` |
+| `model_versions` | id, name, version, artifact_sha256, details | `UNIQUE (artifact_sha256)` |
+| `analysis_runs` | id, model_version_id, simulation_run_id, risk_policy_version, started_at, ended_at, content_sha256 | Período **analisado**; FKs com `RESTRICT`; `content_sha256` distingue reenvio idêntico (200) de conflito (409) |
+| `anomalies` | id, analysis_run_id, cell_id, rule, started_at, confirmed_at, ended_at, max_score | FK para `analysis_runs` com `CASCADE` e para `cells` com `RESTRICT`; `max_score` nulo só em outage; índice em `(analysis_run_id, cell_id, started_at)` |
+| `risk_assessments` | id, anomaly_id, stage, assessed_at, classification, confidence, score, severity e os 5 componentes | `UNIQUE (anomaly_id, stage)`, `CHECK` de score 0 a 100 e componentes 0 a 1 (spread pode ser nulo) |
+| `explanations` | id, anomaly_id, method, stage, factors, summary | `seasonal_deviation`, `shap` ou `rules` |
+| `incidents` | id, analysis_run_id, cell_id, classification, status, severity, risk_score, opened_at, closed_at | `closed_at` só em RESOLVED e DISMISSED; índices para listar por análise, status e risco |
+| `incident_anomalies` | incident_id, anomaly_id | Cada anomalia em no máximo um incidente |
+| `incident_events` | id, incident_id, sequence, event_type, from_status, to_status, occurred_at, actor, note, details | Histórico; `UNIQUE (incident_id, sequence)` |
 
-Todas têm `created_at` e `updated_at`. Uma célula com métricas ou eventos de simulação não pode ser excluída
-(409). Um evento vale em `[started_at, ended_at)`.
+Todas têm `created_at` e `updated_at` (exceto `incident_anomalies`). Uma célula com métricas, eventos de
+simulação, anomalias ou incidentes não pode ser excluída (409). Um evento vale em `[started_at, ended_at)`.
 
-### Ajustes propostos ao modelo do plano
+### Ajustes ao modelo do plano (feitos na Etapa 4)
 
-A confirmar antes das etapas indicadas:
-
-1. **`risk_assessments` precisa dos componentes do score** (Etapa 4), porque o plano exige mostrar a composição, e de vínculo com a anomalia.
-2. **`incidents` precisa de histórico** (Etapa 4): a demonstração final prevê consultá-lo, e a tabela só guarda o estado atual.
+1. `risk_assessments` guarda os 5 componentes do score e pertence a uma anomalia, uma linha por momento.
+2. `incidents` tem histórico em `incident_events`, com o tempo dos dados para o sistema e o tempo real para o
+   operador.
 
 ### Limite conhecido da avaliação
 
