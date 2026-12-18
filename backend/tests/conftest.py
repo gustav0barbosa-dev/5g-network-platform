@@ -1,23 +1,28 @@
 import os
 from collections.abc import Iterator
 
-# Os testes usam sempre um banco proprio. Definido antes de importar a aplicacao.
-os.environ["DATABASE_URL"] = os.environ.get(
-    "TEST_DATABASE_URL",
-    "postgresql+psycopg://network_intelligence:network_intelligence@localhost:5432/network_intelligence_test",
-)
-
 import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from alembic import command
-from app.infrastructure.database.session import engine, get_session
-from app.main import app
+from app.core.config import settings
+
+# Os testes usam sempre um banco proprio, no mesmo servidor configurado para a aplicacao.
+# Precisa vir antes de importar session.py, que cria o engine na importacao.
+settings.DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or (
+    make_url(settings.DATABASE_URL)
+    .set(database="network_intelligence_test")
+    .render_as_string(hide_password=False)
+)
+
+from app.infrastructure.database.session import engine, get_session  # noqa: E402
+from app.main import app  # noqa: E402
 
 if not (engine.url.database or "").endswith("_test"):
-    raise RuntimeError("TEST_DATABASE_URL precisa apontar para um banco com sufixo _test")
+    raise RuntimeError("O banco de testes precisa apontar para um banco com sufixo _test")
 
 
 @pytest.fixture(scope="session")

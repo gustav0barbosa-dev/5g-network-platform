@@ -40,16 +40,31 @@ class NetworkMetricEvent(BaseModel):
     latency_ms: float | None = Field(default=None, ge=0, le=10_000, description="Ida e volta, ms")
     packet_loss: Percent | None = Field(default=None, description="%")
     prb_utilization: Percent | None = Field(default=None, description="%")
-    active_connections: int | None = Field(default=None, ge=0, description="Usuários conectados")
+    active_connections: int | None = Field(
+        default=None, ge=0, le=2_147_483_647, description="Usuários conectados"
+    )
     handover_success_rate: Percent | None = Field(
         default=None, description="%; nulo se não houve tentativa de handover na janela"
     )
     availability: Percent = Field(description="% do intervalo em que a célula esteve disponível")
 
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def reject_numeric_timestamp(cls, value: object) -> object:
+        # O Pydantic leria numeros como segundos desde 1970: "20261216" viraria 1970-08-23 sem nenhum aviso.
+        try:
+            float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return value
+        raise ValueError("timestamp numérico não é aceito; use ISO 8601 com fuso")
+
     @field_validator("timestamp")
     @classmethod
     def normalize_to_utc(cls, value: AwareDatetime) -> AwareDatetime:
-        return value.astimezone(UTC)
+        try:
+            return value.astimezone(UTC)
+        except OverflowError as exc:  # anos 1 e 9999, conforme o fuso
+            raise ValueError("timestamp fora do intervalo representável em UTC") from exc
 
     @model_validator(mode="after")
     def check_consistency(self) -> Self:

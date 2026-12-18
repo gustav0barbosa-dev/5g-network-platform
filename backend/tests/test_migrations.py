@@ -13,4 +13,12 @@ def test_migrations_are_reversible(alembic_config, migrated_database):
     command.downgrade(alembic_config, "base")
     assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
     command.upgrade(alembic_config, "head")
-    assert {"regions", "cells"} <= set(inspect(engine).get_table_names())
+    assert {
+        "regions",
+        "cells",
+        "simulation_runs",
+        "simulation_events",
+        "network_metrics",
+        "ingestion_batches",
+        "ingestion_rejections",
+    } <= set(inspect(engine).get_table_names())

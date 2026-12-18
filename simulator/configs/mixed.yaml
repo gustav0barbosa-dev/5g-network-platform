@@ -1,0 +1,48 @@
+# Todos os tipos de degradação. Dataset de TREINO e de ajuste dos modelos da Etapa 3.
+scenario: mixed
+seed: 42
+start: 2026-01-05T00:00:00-03:00
+duration_days: 30
+interval_minutes: 5
+timezone: America/Sao_Paulo
+region: { name: Simulação, state: SP }
+cells: { count: 10, prefix: SIM }
+events:
+  random:
+    - event_type: congestion
+      count_per_cell: 4
+      severity: { min: 0.3, max: 0.7 }
+      duration_minutes: { min: 60, max: 240 }
+    - event_type: interference
+      count_per_cell: 4
+      severity: { min: 0.3, max: 0.7 }
+      duration_minutes: { min: 60, max: 240 }
+    - event_type: outage
+      count_per_cell: 4
+      severity: { min: 0.3, max: 0.7 }
+      duration_minutes: { min: 60, max: 240 }
+    - event_type: backhaul_degradation
+      count_per_cell: 4
+      severity: { min: 0.3, max: 0.7 }
+      duration_minutes: { min: 60, max: 240 }
+
+# Oscilações normais, por célula. Não são anomalias e não entram no gabarito.
+disturbances:
+  loss_spike: # pontos percentuais de perda
+    per_day: 1.5
+    magnitude: { min: 0.15, max: 0.8 }
+    duration_minutes: { min: 5, max: 15 }
+  latency_spike: # ms
+    per_day: 1.5
+    magnitude: { min: 5, max: 35 }
+    duration_minutes: { min: 5, max: 15 }
+  sinr_dip: # dB
+    per_day: 1.5
+    magnitude: { min: 2, max: 7 }
+    duration_minutes: { min: 5, max: 15 }
+  traffic_surge: # fração da capacidade
+    per_day: 0.2
+    magnitude: { min: 0.15, max: 0.25 }
+    duration_minutes: { min: 60, max: 180 }
+  missing: # parcela das medições sem linha no arquivo
+    fraction: 0.005

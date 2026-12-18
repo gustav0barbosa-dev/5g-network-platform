@@ -25,8 +25,24 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
+Se o PostgreSQL não estiver na porta 5432, veja [Portas diferentes](#portas-diferentes) antes do `alembic`.
+
 No Linux/macOS: `python3.12 -m venv .venv` e `source .venv/bin/activate`.
 Documentação interativa: http://localhost:8000/docs
+
+## Portas diferentes
+
+As portas do Docker vêm do `.env` da raiz. Os processos fora do Docker não leem esse arquivo: cada um tem o seu.
+Exemplo com PostgreSQL na 5433 e API na 8001:
+
+| Arquivo | Conteúdo | Usado por |
+|---|---|---|
+| `.env` (raiz) | `POSTGRES_PORT=5433` e `BACKEND_PORT=8001` | `docker compose` |
+| `backend/.env` | `DATABASE_URL=postgresql+psycopg://network_intelligence:network_intelligence@localhost:5433/network_intelligence` | API local, Alembic e testes |
+| `frontend/.env` | `BACKEND_URL=http://127.0.0.1:8001` | proxy do Vite |
+
+Cada pasta tem um `.env.example` para copiar (no PowerShell: `Copy-Item .env.example .env`). Para subir a API
+local na 8001, use `uvicorn app.main:app --reload --port 8001` e pare antes o container: `docker compose stop backend`.
 
 ## Testes
 
@@ -35,8 +51,8 @@ python -m pytest
 ruff check . ../scripts
 ```
 
-Os testes usam o banco `network_intelligence_test`, criado na primeira subida do container. Para usar outro,
-defina `TEST_DATABASE_URL`; o nome do banco precisa terminar em `_test`.
+Os testes usam o banco `network_intelligence_test`, criado na primeira subida do container, no mesmo servidor de
+`DATABASE_URL`. Para usar outro, defina `TEST_DATABASE_URL`; o nome do banco precisa terminar em `_test`.
 
 ## Alterar o modelo de dados
 

@@ -4,9 +4,9 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 
 | Etapa | Branch | Situação |
 |---|---|---|
-| 0. Auditoria e refatoração | `refactor/network-intelligence-foundation` | Implementada; falta validar o Docker |
-| 1. Fundação de dados | `feature/data-ingestion` | Parcial: regiões e células prontas |
-| 2. Network Simulator | `feature/network-simulator` | Não iniciada |
+| 0. Auditoria e refatoração | `refactor/network-intelligence-foundation` | Implementada; falta decidir sobre `legacy/` |
+| 1. Fundação de dados | `feature/data-ingestion` | Concluída na branch; falta o merge |
+| 2. Network Simulator | `feature/network-simulator` | Concluída na branch; falta o merge |
 | 3. Analytics Engine | `feature/anomaly-detection` | Não iniciada |
 | 4. Inteligência operacional | `feature/risk-intelligence` | Não iniciada |
 | 5. Streaming | `feature/kafka-streaming` | Não iniciada |
@@ -22,26 +22,34 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 - [x] Migração do CRUD de células, com testes de equivalência
 - [x] Contrato canônico de métricas e dicionário de dados
 - [x] Testes, lint e CI configurados
-- [ ] `docker compose up` validado (o ambiente de desenvolvimento não acessava o Docker Hub; a CI tem um job para isso)
+- [x] `docker compose up` validado: `/health/ready` respondeu UP nos containers em 16/12/2026
 - [ ] Decisão sobre excluir `legacy/`
 
 ## Etapa 1
 
 - [x] PostgreSQL e Alembic
 - [x] Cadastro de regiões e células
-- [ ] Tabelas `simulation_runs` e `network_metrics`, com `event_id` único
-- [ ] Ingestão batch de CSV e Parquet pelo contrato v1
-- [ ] Relatório de qualidade por lote: aceitos, duplicados e rejeitados com motivo
-- [ ] Consulta de métricas por célula e período
+- [x] Tabelas `simulation_runs`, `network_metrics`, `ingestion_batches` e `ingestion_rejections`, com `event_id` único
+- [x] Ingestão batch de CSV e Parquet pelo contrato v1
+- [x] Relatório de qualidade por lote: aceitos, duplicados e rejeitados com motivo
+- [x] Consulta de métricas por célula e período
 
 **Pronta quando** importar o mesmo arquivo duas vezes não duplicar dados e cada linha rejeitada tiver um motivo.
 
 ## Etapa 2
 
-- [ ] Gerador com padrão diário e correlação entre indicadores
-- [ ] Cenários de degradação: congestionamento, interferência, falha de célula, degradação de transporte
-- [ ] Gabarito dos eventos injetados
-- [ ] Semente fixa: a mesma configuração gera o mesmo dataset
+- [x] Gerador com padrão diário e correlação entre indicadores
+- [x] Cenários de degradação: congestionamento, interferência, falha de célula, degradação de transporte
+- [x] Gabarito dos eventos injetados, em `simulation_events` e na API
+- [x] Semente fixa: a mesma configuração gera o mesmo dataset
+- [x] Publicação pela API, repetível sem duplicar
+- [x] Datasets de treino (`mixed`) e de teste final (`holdout`) sem faixas em comum
+
+### Calibração (`feature/simulator-calibration`)
+
+- [x] Degradações mais sutis e perturbações normais, para que um limiar único não resolva a detecção
+- [x] Diagnóstico de dificuldade, com metas atingidas no `mixed`
+- [x] Filtro por simulação na consulta de métricas
 
 ## Etapa 3
 
