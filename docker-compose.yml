@@ -109,6 +109,29 @@ services:
     depends_on: *worker-dependencies
     restart: unless-stopped
 
+  # Executa as simulacoes pedidas pela interface. A rede precisa ser a do treino do detector.
+  simulator:
+    build: ./simulator
+    command: ["serve", "--config", "configs/${SIMULATOR_NETWORK:-development}.yaml", "--api-url", "http://backend:8000/api/v1"]
+    environment:
+      <<: *api-credentials
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on: *worker-dependencies
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   # Precisa de um artefato treinado em analytics/artifacts/operational, que nao vem no repositorio. Por isso fica
   # em um perfil a parte: docker compose --profile detector up -d
   detector:
