@@ -1,11 +1,18 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.analyses import risk_policy
-from app.modules.analyses.models import Classification, ExplanationMethod, Severity, Stage
+from app.modules.analyses.models import (
+    AnalysisMode,
+    AnalysisStatus,
+    Classification,
+    ExplanationMethod,
+    Severity,
+    Stage,
+)
 from app.modules.cells.schemas import CellCode
 from app.modules.simulations.schemas import UtcDatetime, _check_storable
 
@@ -134,6 +141,24 @@ class AnalysisCreate(BaseModel):
             )
 
 
+class AnalysisResult(BaseModel):
+    """Mensagem de analysis-results: um passo da analise continua, validado como o POST /analyses.
+
+    anomaly: uma anomalia, com as avaliacoes feitas ate agora. completed: a transmissao acabou.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["anomaly", "completed"]
+    analysis: AnalysisCreate
+
+    @model_validator(mode="after")
+    def check_size(self) -> Self:
+        if len(self.analysis.anomalies) != (self.type == "anomaly"):
+            raise ValueError("anomaly leva exatamente uma anomalia, e completed, nenhuma")
+        return self
+
+
 class ModelVersionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -149,6 +174,8 @@ class AnalysisRead(BaseModel):
     model_version: ModelVersionRead
     simulation_run_id: uuid.UUID
     risk_policy_version: str
+    mode: AnalysisMode
+    status: AnalysisStatus = Field(description="running enquanto a análise contínua recebe dados")
     started_at: datetime = Field(description="Início do período analisado")
     ended_at: datetime
     created_at: datetime

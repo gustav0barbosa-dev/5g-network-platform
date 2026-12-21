@@ -33,6 +33,7 @@ from network_analytics.classifier import (
 from network_analytics.dataset import (
     OUTAGE,
     Event,
+    Manifest,
     Metrics,
     file_hashes,
     isoformat,
@@ -182,13 +183,13 @@ def analyze_period(
     results = []
     for record in collected.records:
         stages = {
-            stage: _stage(operational, collected, record, stage, cases) for stage in record.case.moments
+            stage: assess_stage(operational, collected, record, stage, cases) for stage in record.case.moments
         }
         results.append((record, stages))
     return collected, results
 
 
-def _stage(operational: Operational, collected: Collected, record, stage: str, cases) -> dict:
+def assess_stage(operational: Operational, collected: Collected, record, stage: str, cases) -> dict:
     case, scored = record.case, collected.scored
     risk = assess(scored, case, stage, cases)
     moment = case.moments[stage]
@@ -246,39 +247,19 @@ def analysis_document(
     _, results = analyze_period(operational, metrics, limits, new_network=new_network)
     hashes = sorted(file_hashes(folder, manifest).values())
     analysis_id = uuid.uuid5(NAMESPACE, "|".join([operational.sha256, *hashes, str(new_network)]))
-    anomalies = []
-    for record, stages in results:
-        case = record.case
-        cell = manifest.cells[case.cell]
-        start = isoformat(case.start)
-        scores = collected_scores(record, stages)
-        anomalies.append(
-            {
-                "id": str(uuid.uuid5(analysis_id, f"{cell}|{case.rule}|{start}")),
-                "cell_code": cell,
-                "rule": case.rule,
-                "started_at": start,
-                "confirmed_at": isoformat(case.confirmed),
-                "ended_at": isoformat(case.end),
-                "max_score": scores,
-                "assessments": [
-                    {
-                        "stage": stage,
-                        "assessed_at": isoformat(result["risk"].time),
-                        "classification": result["classification"],
-                        "confidence": result["confidence"],
-                        "score": result["risk"].score,
-                        "severity": result["risk"].severity,
-                        "components": result["risk"].components,
-                    }
-                    for stage, result in stages.items()
-                ],
-                "explanations": [item for result in stages.values() for item in result["explanations"]],
-            }
-        )
+    return {
+        **analysis_header(operational, manifest, str(analysis_id), limits, new_network=new_network),
+        "anomalies": [anomaly_entry(str(analysis_id), manifest, *result) for result in results],
+    }
+
+
+def analysis_header(
+    operational: Operational, manifest: Manifest, analysis_id: str, limits, *, new_network: bool
+) -> dict:
+    """Tudo da analise, menos as anomalias. Igual para o arquivo e para as mensagens do streaming."""
     return {
         "format": FORMAT,
-        "id": str(analysis_id),
+        "id": analysis_id,
         "model_version": {
             "name": MODEL_NAME,
             "version": VERSION,
@@ -295,7 +276,34 @@ def analysis_document(
         "new_network": new_network,
         "started_at": isoformat(limits[0]),
         "ended_at": isoformat(limits[1]),
-        "anomalies": anomalies,
+    }
+
+
+def anomaly_entry(analysis_id: str, manifest: Manifest, record, stages: dict[str, dict]) -> dict:
+    """Uma anomalia com as avaliacoes de `stages`, como em assess_stage."""
+    case = record.case
+    cell, start = manifest.cells[case.cell], isoformat(case.start)
+    return {
+        "id": str(uuid.uuid5(uuid.UUID(analysis_id), f"{cell}|{case.rule}|{start}")),
+        "cell_code": cell,
+        "rule": case.rule,
+        "started_at": start,
+        "confirmed_at": isoformat(case.confirmed),
+        "ended_at": isoformat(case.end),
+        "max_score": collected_scores(record, stages),
+        "assessments": [
+            {
+                "stage": stage,
+                "assessed_at": isoformat(result["risk"].time),
+                "classification": result["classification"],
+                "confidence": result["confidence"],
+                "score": result["risk"].score,
+                "severity": result["risk"].severity,
+                "components": result["risk"].components,
+            }
+            for stage, result in stages.items()
+        ],
+        "explanations": [item for result in stages.values() for item in result["explanations"]],
     }
 
 

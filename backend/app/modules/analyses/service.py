@@ -24,16 +24,19 @@ from app.modules.analyses.models import (
 from app.modules.analyses.schemas import (
     AnalysisCreate,
     AnalysisRead,
+    AnomalyCreate,
     AnomalyDetail,
     AnomalyRead,
+    AssessmentCreate,
     AssessmentRead,
+    ExplanationCreate,
     ExplanationRead,
     ModelVersionRead,
 )
 from app.modules.cells.models import Cell
 from app.modules.cells.service import find_cell_ids
 from app.modules.incidents.models import Incident, IncidentAnomaly, IncidentEvent
-from app.modules.incidents.rules import AnomalySpec, AssessmentSpec, plan_incidents
+from app.modules.incidents.rules import AnomalySpec, AssessmentSpec, PlannedIncident, plan_incidents
 from app.modules.simulations.models import SimulationRun
 
 
@@ -42,15 +45,10 @@ def register_analysis(session: Session, data: AnalysisCreate) -> tuple[AnalysisR
 
     Reenviar uma analise identica nao refaz os incidentes: o que o operador mudou continua valendo.
     """
-    codes = {anomaly.cell_code for anomaly in data.anomalies}
-    cell_ids = find_cell_ids(session, codes)
-    if missing := sorted(codes - cell_ids.keys()):
-        raise NotFoundError(f"Células não encontradas: {', '.join(missing)}")
-    if session.get(SimulationRun, data.simulation_run_id) is None:
-        raise NotFoundError(f"Simulação não encontrada: {data.simulation_run_id}")
+    cell_ids = find_references(session, data)
     content = _content_sha256(data)
     try:
-        model_id = _model_version(session, data)
+        model_id = ensure_model_version(session, data)
         created = session.scalar(
             pg_insert(AnalysisRun.__table__)
             .values(
@@ -87,12 +85,23 @@ def register_analysis(session: Session, data: AnalysisCreate) -> tuple[AnalysisR
     return run, bool(created)
 
 
+def find_references(session: Session, data: AnalysisCreate) -> dict[str, uuid.UUID]:
+    """Ids das celulas das anomalias. Erro se faltar alguma, ou a simulacao."""
+    codes = {anomaly.cell_code for anomaly in data.anomalies}
+    cell_ids = find_cell_ids(session, codes)
+    if missing := sorted(codes - cell_ids.keys()):
+        raise NotFoundError(f"Células não encontradas: {', '.join(missing)}")
+    if session.get(SimulationRun, data.simulation_run_id) is None:
+        raise NotFoundError(f"Simulação não encontrada: {data.simulation_run_id}")
+    return cell_ids
+
+
 def _content_sha256(data: AnalysisCreate) -> str:
     text = json.dumps(data.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _model_version(session: Session, data: AnalysisCreate) -> uuid.UUID:
+def ensure_model_version(session: Session, data: AnalysisCreate) -> uuid.UUID:
     """Uma linha por SHA-256 de artefato. Com o mesmo SHA-256 em outra transacao, o INSERT espera por ela."""
     model = data.model_version
     session.execute(
@@ -110,74 +119,77 @@ def _insert_content(session: Session, data: AnalysisCreate, cell_ids: dict[str, 
     anomalies, assessments, explanations, specs = [], [], [], []
     for item in sorted(data.anomalies, key=lambda anomaly: anomaly.id):
         cell_id = cell_ids[item.cell_code]
-        anomalies.append(
-            {
-                "id": item.id,
-                "analysis_run_id": data.id,
-                "cell_id": cell_id,
-                **item.model_dump(include={"rule", "started_at", "confirmed_at", "ended_at", "max_score"}),
-            }
-        )
-        for assessment in item.assessments:
-            assessments.append(
-                {
-                    "id": uuid.uuid4(),
-                    "anomaly_id": item.id,
-                    **assessment.model_dump(exclude={"components"}),
-                    **assessment.components.model_dump(),
-                }
-            )
-        explanations += [
-            {"id": uuid.uuid4(), "anomaly_id": item.id, **explanation.model_dump()}
-            for explanation in item.explanations
-        ]
-        specs.append(
-            AnomalySpec(
-                item.id,
-                cell_id,
-                item.started_at,
-                item.ended_at,
-                tuple(
-                    AssessmentSpec(a.stage, a.assessed_at, a.classification, a.score, a.severity)
-                    for a in item.assessments
-                ),
-            )
-        )
-    _insert(session, Anomaly, anomalies)
-    _insert(session, RiskAssessment, assessments)
-    _insert(session, Explanation, explanations)
-    planned = plan_incidents(specs)
-    _insert(
-        session,
-        Incident,
-        [
-            {
-                "id": incident.id,
-                "analysis_run_id": data.id,
-                "cell_id": incident.cell_id,
-                "classification": incident.classification,
-                "status": incident.status,
-                "severity": incident.severity,
-                "risk_score": incident.risk_score,
-                "opened_at": incident.opened_at,
-                "closed_at": incident.closed_at,
-            }
-            for incident in planned
-        ],
-    )
-    _insert(
-        session,
-        IncidentAnomaly,
-        [{"incident_id": i.id, "anomaly_id": anomaly} for i in planned for anomaly in i.anomalies],
-    )
-    _insert(
-        session,
-        IncidentEvent,
-        [{"id": uuid.uuid4(), "incident_id": i.id, **event} for i in planned for event in i.events],
+        anomalies.append(anomaly_row(data.id, cell_id, item))
+        assessments += [assessment_row(item.id, assessment) for assessment in item.assessments]
+        explanations += [explanation_row(item.id, explanation) for explanation in item.explanations]
+        specs.append(anomaly_spec(cell_id, item))
+    insert_rows(session, Anomaly, anomalies)
+    insert_rows(session, RiskAssessment, assessments)
+    insert_rows(session, Explanation, explanations)
+    insert_incidents(session, data.id, plan_incidents(specs))
+
+
+def anomaly_row(analysis_id: uuid.UUID, cell_id: uuid.UUID, item: AnomalyCreate) -> dict[str, Any]:
+    fields = {"rule", "started_at", "confirmed_at", "ended_at", "max_score"}
+    return {
+        "id": item.id,
+        "analysis_run_id": analysis_id,
+        "cell_id": cell_id,
+        **item.model_dump(include=fields),
+    }
+
+
+def assessment_row(anomaly_id: uuid.UUID, item: AssessmentCreate) -> dict[str, Any]:
+    return {
+        "id": uuid.uuid4(),
+        "anomaly_id": anomaly_id,
+        **item.model_dump(exclude={"components"}),
+        **item.components.model_dump(),
+    }
+
+
+def explanation_row(anomaly_id: uuid.UUID, item: ExplanationCreate) -> dict[str, Any]:
+    return {"id": uuid.uuid4(), "anomaly_id": anomaly_id, **item.model_dump()}
+
+
+def anomaly_spec(cell_id: uuid.UUID, item: AnomalyCreate) -> AnomalySpec:
+    return AnomalySpec(
+        item.id,
+        cell_id,
+        item.started_at,
+        item.ended_at,
+        tuple(
+            AssessmentSpec(a.stage, a.assessed_at, a.classification, a.score, a.severity)
+            for a in item.assessments
+        ),
     )
 
 
-def _insert(session: Session, model, rows: list[dict[str, Any]]) -> None:
+def insert_incidents(session: Session, analysis_id: uuid.UUID, planned: list[PlannedIncident]) -> None:
+    columns = (
+        "id",
+        "cell_id",
+        "classification",
+        "status",
+        "severity",
+        "risk_score",
+        "opened_at",
+        "closed_at",
+    )
+    rows = [{"analysis_run_id": analysis_id, **{name: getattr(i, name) for name in columns}} for i in planned]
+    insert_rows(session, Incident, rows)
+    insert_members_and_events(session, planned)
+
+
+def insert_members_and_events(session: Session, planned: list[PlannedIncident]) -> None:
+    """Somente o que as regras acrescentaram agora aos incidentes."""
+    members = [{"incident_id": i.id, "anomaly_id": anomaly} for i in planned for anomaly in i.added]
+    insert_rows(session, IncidentAnomaly, members)
+    events = [{"id": uuid.uuid4(), "incident_id": i.id, **event} for i in planned for event in i.events]
+    insert_rows(session, IncidentEvent, events)
+
+
+def insert_rows(session: Session, model, rows: list[dict[str, Any]]) -> None:
     if rows:
         session.execute(insert(model.__table__), rows)
 
@@ -236,6 +248,8 @@ def _with_totals(session: Session, runs) -> list[AnalysisRead]:
             model_version=ModelVersionRead.model_validate(models[run.model_version_id]),
             simulation_run_id=run.simulation_run_id,
             risk_policy_version=run.risk_policy_version,
+            mode=run.mode,
+            status=run.status,
             started_at=run.started_at,
             ended_at=run.ended_at,
             created_at=run.created_at,

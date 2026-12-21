@@ -1,0 +1,4 @@
+# As tres partes no mesmo ambiente, so para os testes: em producao elas nao compartilham dependencias.
+-r ../backend/requirements-dev.txt
+-r ../simulator/requirements-dev.txt
+-r ../analytics/requirements-dev.txt

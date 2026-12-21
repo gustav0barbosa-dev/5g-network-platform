@@ -73,6 +73,10 @@ Critério: superar o limiar único e medir por tipo, por severidade e por evento
 - [x] Correção do relatório da Etapa 3: LOF detecta, desvio sazonal explica
   ([relatório](../ml/OPERATIONAL_INTELLIGENCE.md))
 
-## Etapas 5 a 8
+## Etapa 5
+
+Streaming, descrito em [`STREAMING.md`](STREAMING.md).
+
+## Etapas 6 a 8
 
 Seguem o plano técnico. Serão detalhadas ao começar, com base nos resultados anteriores.

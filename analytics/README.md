@@ -127,6 +127,18 @@ versões das bibliotecas, inclusive xgboost. O `detector/model.joblib` continua 
 
 `publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
 
+## Detecção contínua
+
+```powershell
+python -m network_analytics stream --artifact artifacts/operational --api-url http://127.0.0.1:8001/api/v1 --state output/state
+```
+
+Consome `network-metrics`, avalia cada instante quando a marca d'água passa dele e publica as avaliações em
+`analysis-results`. Roda até ser parado. Usa o artefato sem reajuste e chega ao resultado de `analyze`. Busca período,
+fuso e células da simulação na API, e nunca o gabarito. `--tolerance-minutes` (padrão: 10) é o atraso aceito. No
+Compose é o serviço `detector`, no perfil de mesmo nome. Funcionamento, garantias e limitações:
+[`STREAMING.md`](../docs/architecture/STREAMING.md).
+
 ## Testes
 
 ```powershell

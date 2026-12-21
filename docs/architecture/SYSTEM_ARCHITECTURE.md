@@ -17,6 +17,13 @@ configuração YAML ──► simulator ────┘ HTTP: células, simulaç
                                                    detector ► classe ► risco ► explicação     incidentes
 ```
 
+Por streaming, os mesmos dados passam pelo Kafka e chegam ao mesmo resultado ([`STREAMING.md`](STREAMING.md)):
+
+```
+simulator stream ──► network-metrics ──┬──► metrics-consumer ──► PostgreSQL
+                                       └──► detector ──► analysis-results ──► analysis-consumer ──► PostgreSQL
+```
+
 - Cadastro de regiões e células.
 - Ingestão batch de métricas em CSV e Parquet, validada pelo contrato canônico, com relatório de rejeições por lote.
 - Consulta de métricas por célula e período, com filtro opcional por simulação.
@@ -27,6 +34,8 @@ configuração YAML ──► simulator ────┘ HTTP: células, simulaç
 - Inteligência operacional: `analytics` classifica os alertas, calcula o risco e explica; `publish` envia
   `analysis.json` à API, e o backend valida, grava e aplica as regras de incidente. Ver
   [`OPERATIONAL_INTELLIGENCE.md`](../ml/OPERATIONAL_INTELLIGENCE.md).
+- Streaming: `simulator stream` transmite um dataset, com degradações injetadas; dois consumidores no backend gravam
+  métricas e análises; `analytics stream` detecta continuamente.
 - Frontend apenas com a base; nenhuma página consome a API.
 
 ## Destino
@@ -48,8 +57,8 @@ CSV / Parquet ────────┘                                       
 | `backend/` | API, regras de negócio, persistência | Conhecer o treino dos modelos |
 | `frontend/` | Visualização | Calcular risco ou anomalia |
 
-Hoje `analytics/` lê os arquivos do simulador; ler do banco ou do streaming fica para etapas futuras. Não importa
-código do backend nem do simulador, só conhece o formato das pastas.
+`analytics/` lê os arquivos do simulador ou o tópico `network-metrics`. Não importa código do backend nem do
+simulador: só conhece o formato das pastas, o contrato de métricas e a API.
 
 ## Decisões
 
@@ -71,6 +80,9 @@ código do backend nem do simulador, só conhece o formato das pastas.
 | 14 | Gabarito separado das métricas, em `simulation_events` | O rótulo não pode vazar para a entrada dos modelos |
 | 15 | Risco por política explícita, duplicada em analytics e backend | Pesos são decisão de projeto; o backend confere o score sem importar código do analytics |
 | 16 | Incidentes calculados no registro da análise e pertencentes a ela | Outro modelo não mistura incidentes; reenvio idêntico não desfaz o trabalho do operador |
+| 17 | Análise contínua chega ao backend pelo tópico `analysis-results` | Sobrevive ao backend fora do ar, e usa a validação do `POST /analyses` |
+| 18 | Marca d'água por partição, e não pelo relógio | Reler o tópico ou reiniciar leva às mesmas decisões |
+| 19 | Estado do detector em arquivo, junto com os offsets | Reinício rápido sem transações do Kafka; sem o arquivo, o tópico é relido |
 
 ## Modelo de dados
 
@@ -86,7 +98,7 @@ Implementado:
 | `ingestion_batches` | id, filename, file_sha256, total_rows, accepted, duplicated, rejected | `CHECK (total_rows = accepted + duplicated + rejected)` |
 | `ingestion_rejections` | id, batch_id, row_number, code, field, message, raw_data | FK para `ingestion_batches` com `CASCADE`, índice em `(batch_id, row_number)` |
 | `model_versions` | id, name, version, artifact_sha256, details | `UNIQUE (artifact_sha256)` |
-| `analysis_runs` | id, model_version_id, simulation_run_id, risk_policy_version, started_at, ended_at, content_sha256 | Período **analisado**; FKs com `RESTRICT`; `content_sha256` distingue reenvio idêntico (200) de conflito (409) |
+| `analysis_runs` | id, model_version_id, simulation_run_id, risk_policy_version, started_at, ended_at, content_sha256, mode, status | Período **analisado**; FKs com `RESTRICT`; `content_sha256` distingue reenvio idêntico (200) de conflito (409) e é nulo em `mode = stream`; `status` é `running` até a transmissão acabar |
 | `anomalies` | id, analysis_run_id, cell_id, rule, started_at, confirmed_at, ended_at, max_score | FK para `analysis_runs` com `CASCADE` e para `cells` com `RESTRICT`; `max_score` nulo só em outage; índice em `(analysis_run_id, cell_id, started_at)` |
 | `risk_assessments` | id, anomaly_id, stage, assessed_at, classification, confidence, score, severity e os 5 componentes | `UNIQUE (anomaly_id, stage)`, `CHECK` de score 0 a 100 e componentes 0 a 1 (spread pode ser nulo) |
 | `explanations` | id, anomaly_id, method, stage, factors, summary | `seasonal_deviation`, `shap` ou `rules` |

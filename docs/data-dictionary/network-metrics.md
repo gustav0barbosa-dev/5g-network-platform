@@ -6,7 +6,8 @@ Evento canônico que toda fonte (batch ou streaming) deve produzir.
 - JSON Schema para os demais módulos: [`network-metric-event.schema.json`](network-metric-event.schema.json),
   gerado por `python scripts/export_contracts.py`. Um teste falha se estiver desatualizado.
 
-**Situação:** em uso pela ingestão batch (`POST /api/v1/ingestions`), que grava em `network_metrics`.
+**Situação:** em uso pela ingestão batch (`POST /api/v1/ingestions`) e pelo tópico `network-metrics` do Kafka. Os dois
+gravam em `network_metrics`, com a mesma inserção.
 
 ## Identificação
 
