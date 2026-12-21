@@ -43,6 +43,11 @@ class ConflictError(DomainError):
     code = "conflict"
 
 
+class ServiceUnavailableError(DomainError):
+    status_code = 503
+    code = "service_unavailable"
+
+
 class InvalidInputError(DomainError):
     status_code = 422
     code = "validation_error"

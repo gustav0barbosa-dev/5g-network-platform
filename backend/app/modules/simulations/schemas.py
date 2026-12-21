@@ -88,6 +88,12 @@ class SimulationCreate(BaseModel):
         return self
 
 
+class SimulationEventsAppend(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[SimulationEventCreate] = Field(min_length=1, max_length=100)
+
+
 class SimulationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

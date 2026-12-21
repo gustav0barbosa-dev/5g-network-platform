@@ -128,6 +128,7 @@ class RiskAssessment(EntityMixin, Base):
         ),
         CheckConstraint("spread IS NULL OR (spread >= 0 AND spread <= 1)", name="spread_range"),
         Index(None, "classification", "score"),
+        Index(None, "created_at"),
     )
 
     anomaly_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anomalies.id", ondelete="CASCADE"))

@@ -5,7 +5,12 @@ from fastapi import APIRouter, Query, Response, status
 
 from app.infrastructure.database.session import SessionDep
 from app.modules.simulations import service
-from app.modules.simulations.schemas import SimulationCreate, SimulationEventRead, SimulationRead
+from app.modules.simulations.schemas import (
+    SimulationCreate,
+    SimulationEventRead,
+    SimulationEventsAppend,
+    SimulationRead,
+)
 
 router = APIRouter(prefix="/simulations", tags=["Simulações"])
 
@@ -45,3 +50,14 @@ def get_simulation(simulation_id: uuid.UUID, session: SessionDep):
 )
 def list_events(simulation_id: uuid.UUID, session: SessionDep, limit: Limit = 100, offset: Offset = 0):
     return service.list_events(session, simulation_id, limit=limit, offset=offset)
+
+
+@router.post(
+    "/{simulation_id}/events",
+    summary="Acrescentar ao gabarito eventos injetados com a simulação em andamento",
+)
+def append_events(
+    simulation_id: uuid.UUID, data: SimulationEventsAppend, session: SessionDep
+) -> dict[str, int]:
+    """Pode ser repetido. Depois disso, reenviar a simulação original pelo POST é conflito."""
+    return {"created": service.append_events(session, simulation_id, data.events)}

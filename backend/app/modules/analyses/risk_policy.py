@@ -30,6 +30,13 @@ TOLERANCE = 0.1
 COMPONENTS = tuple(POLICIES["risk-v1"]["weights"])
 
 
+def contributions(version: str, components: Mapping[str, float | None]) -> dict[str, float]:
+    """Pontos de cada componente. A soma e o score, antes do minimo de outage."""
+    weights = POLICIES[version]["weights"]
+    total = sum(weights[name] for name, value in components.items() if value is not None)
+    return {name: round(100 * weights[name] * (value or 0) / total, 2) for name, value in components.items()}
+
+
 def risk_score(version: str, components: Mapping[str, float | None], *, outage: bool) -> float:
     """0 a 100. Componente nulo sai da conta e os pesos restantes sao redistribuidos na proporcao."""
     policy = POLICIES[version]

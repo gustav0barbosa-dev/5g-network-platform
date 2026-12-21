@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ConflictError, NotFoundError
+from app.modules.analyses import risk_policy
 from app.modules.analyses.models import (
     AnalysisRun,
     Anomaly,
@@ -334,11 +335,18 @@ def get_anomaly(session: Session, anomaly_id: uuid.UUID) -> AnomalyDetail:
         .where(Explanation.anomaly_id == anomaly_id)
         .order_by(Explanation.stage, Explanation.method)
     ).all()
+    version = get_analysis_run(session, row.analysis_run_id).risk_policy_version
     return AnomalyDetail(
         **AnomalyRead.model_validate(row, from_attributes=True).model_dump(),
-        assessments=[AssessmentRead.model_validate(item) for item in assessments],
+        assessments=[_read_assessment(item, version) for item in assessments],
         explanations=[ExplanationRead.model_validate(item) for item in explanations],
     )
+
+
+def _read_assessment(item: RiskAssessment, version: str) -> AssessmentRead:
+    components = {name: getattr(item, name) for name in risk_policy.COMPONENTS}
+    columns = {name: getattr(item, name) for name in AssessmentRead.model_fields if hasattr(item, name)}
+    return AssessmentRead(**columns, points=risk_policy.contributions(version, components))
 
 
 def get_analysis_run(session: Session, analysis_id: uuid.UUID) -> AnalysisRun:

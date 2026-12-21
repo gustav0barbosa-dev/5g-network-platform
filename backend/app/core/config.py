@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     KAFKA_METRICS_DLQ_TOPIC: str = "network-metrics-dlq"
     KAFKA_ANALYSIS_TOPIC: str = "analysis-results"
     KAFKA_ANALYSIS_DLQ_TOPIC: str = "analysis-results-dlq"
+    KAFKA_COMMANDS_TOPIC: str = "simulation-commands"
     KAFKA_GROUP_PREFIX: str = "network-intelligence"
     KAFKA_BATCH_SIZE: int = Field(default=1000, gt=0)
 
