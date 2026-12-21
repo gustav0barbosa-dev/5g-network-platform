@@ -204,7 +204,7 @@ def stream(
         if error is not None:
             failures.append(error.str())
 
-    partitions = _partitions(producer, topic)
+    marks = end_marks(producer, topic, transmission.run_id)  # antes de tudo: confere se o topico existe
     began = time.monotonic()
     sent = 0
     reported = began
@@ -213,8 +213,7 @@ def stream(
             _flush(producer, failures)
             sleep(wait)
         for event in events:
-            value = json.dumps(event, separators=(",", ":")).encode()
-            _produce(producer, topic, value=value, key=event["cell_code"].encode(), on_delivery=delivered)
+            _produce(producer, topic, **event_message(event), on_delivery=delivered)
         sent += len(events)
         producer.poll(0)
         _check(failures)
@@ -223,13 +222,22 @@ def stream(
             report(f"{sent} de {len(transmission)} eventos, simulação em {events[0]['timestamp']}")
     _flush(producer, failures)
     seconds = time.monotonic() - began
-    headers = [("type", END_OF_STREAM.encode()), ("simulation_run_id", str(transmission.run_id).encode())]
-    for partition in partitions:
-        _produce(producer, topic, partition=partition, headers=headers, on_delivery=delivered)
+    for mark in marks:
+        _produce(producer, topic, **mark, on_delivery=delivered)
     _flush(producer, failures)
     rate = sent / seconds if seconds else float("inf")
     report(f"{sent} eventos confirmados em {seconds:.1f} s ({rate:.0f} por segundo)")
     return {"sent": sent, "seconds": seconds}
+
+
+def event_message(event: dict[str, Any]) -> dict[str, bytes]:
+    return {"value": json.dumps(event, separators=(",", ":")).encode(), "key": event["cell_code"].encode()}
+
+
+def end_marks(producer: Producer, topic: str, run_id: object) -> list[dict[str, Any]]:
+    """Uma marca de fim por particao."""
+    headers = [("type", END_OF_STREAM.encode()), ("simulation_run_id", str(run_id).encode())]
+    return [{"partition": partition, "headers": headers} for partition in _partitions(producer, topic)]
 
 
 def _partitions(producer: Producer, topic: str) -> list[int]:

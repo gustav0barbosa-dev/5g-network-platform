@@ -41,6 +41,8 @@ class Dataset:
     cells: list[CellProfile] = field(init=False)
     events: dict[str, list[Event]] = field(init=False)
     disturbances: dict[str, CellDisturbances] = field(init=False)
+    # Injecao ao vivo: os eventos mudam, mas a simulacao, e todos os ids derivados dela, continuam os mesmos.
+    identity: uuid.UUID | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "clock", Clock(self.config))
@@ -57,6 +59,8 @@ class Dataset:
 
     @property
     def run_id(self) -> uuid.UUID:
+        if self.identity:
+            return self.identity
         content = json.dumps(self.parameters, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         return uuid.uuid5(NAMESPACE, content)
 
@@ -82,6 +86,27 @@ class Dataset:
                 }
             )
         return sorted(rows, key=lambda row: (row["started_at"], row["cell_code"]))
+
+    def manifest(self, files: list[dict[str, Any]], total_rows: int) -> dict[str, Any]:
+        return {
+            "simulation_run_id": str(self.run_id),
+            "scenario": self.config.scenario,
+            **self.parameters,
+            "started_at": isoformat(self.config.start),
+            "finished_at": isoformat(self.config.end),
+            "region": self.config.region.model_dump(include={"name", "state"}),
+            "cells": [
+                {
+                    "cell_code": cell.cell_code,
+                    "latitude": cell.latitude,
+                    "longitude": cell.longitude,
+                    "max_capacity": cell.max_users,
+                }
+                for cell in self.cells
+            ],
+            "files": files,
+            "total_rows": total_rows,
+        }
 
     def disturbance_log(self) -> list[dict[str, Any]]:
         """Perturbacoes normais, so para diagnostico: nao sao anomalias e nao vao para a API."""
@@ -143,28 +168,7 @@ def write_dataset(
     _write_json(output / EVENTS, dataset.answer_key())
     _write_json(output / DISTURBANCES, dataset.disturbance_log())
     # Por ultimo: uma geracao interrompida fica sem manifesto e nao pode ser publicada pela metade.
-    _write_json(
-        output / MANIFEST,
-        {
-            "simulation_run_id": str(dataset.run_id),
-            "scenario": dataset.config.scenario,
-            **dataset.parameters,
-            "started_at": isoformat(dataset.config.start),
-            "finished_at": isoformat(dataset.config.end),
-            "region": dataset.config.region.model_dump(include={"name", "state"}),
-            "cells": [
-                {
-                    "cell_code": cell.cell_code,
-                    "latitude": cell.latitude,
-                    "longitude": cell.longitude,
-                    "max_capacity": cell.max_users,
-                }
-                for cell in dataset.cells
-            ],
-            "files": files,
-            "total_rows": dataset.total_rows,
-        },
-    )
+    _write_json(output / MANIFEST, dataset.manifest(files, dataset.total_rows))
 
 
 def isoformat(value: datetime) -> str:

@@ -1,16 +1,21 @@
 import argparse
+import logging
 import os
+import signal
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
 import httpx
+from confluent_kafka import Consumer
 
 from network_simulator.auth import ApiAuth
 from network_simulator.config import load_config
 from network_simulator.dataset import FORMATS, MANIFEST, Dataset, write_dataset
 from network_simulator.errors import SimulatorError
 from network_simulator.publisher import StoredDataset, load_dataset, publish, register
+from network_simulator.service import COMMANDS_TOPIC, Service
 from network_simulator.streaming import (
     SPEEDS,
     TOPIC,
@@ -87,6 +92,21 @@ def _parser() -> argparse.ArgumentParser:
     )
     chaos.add_argument("--chaos-seed", type=int, default=0)
     live.set_defaults(run=_stream)
+
+    serve = commands.add_parser("serve", help="executar as simulações pedidas pela interface, até ser parado")
+    serve.add_argument("--config", type=Path, required=True, help="a rede: a mesma do treino do detector")
+    serve.add_argument(
+        "--start", type=_instant, default="2026-02-09T08:00:00-03:00", help="padrão: %(default)s"
+    )
+    serve.add_argument("--api-url", required=True)
+    serve.add_argument("--timeout", type=_positive, default=10, help="segundos por requisição (padrão: 10)")
+    serve.add_argument(
+        "--bootstrap-servers", default=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:29092")
+    )
+    serve.add_argument("--topic", default=TOPIC, help="padrão: %(default)s")
+    serve.add_argument("--commands-topic", default=COMMANDS_TOPIC, help="padrão: %(default)s")
+    serve.add_argument("--group", default="network-intelligence-simulator", help="padrão: %(default)s")
+    serve.set_defaults(run=_serve)
     return parser
 
 
@@ -149,6 +169,31 @@ def _stream(args: argparse.Namespace) -> None:
     with _client(args) as client:
         register(dataset, client, create_cells=args.create_cells)
     stream(transmission, producer, topic=args.topic, speed=args.speed)
+
+
+def _serve(args: argparse.Namespace) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    base = load_config(args.config)
+    stopping = threading.Event()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stopping.set())
+    consumer = Consumer(
+        {
+            "bootstrap.servers": args.bootstrap_servers,
+            "group.id": args.group,
+            "auto.offset.reset": "earliest",  # comando antigo e recusado pela API, que sabe o que terminou
+        }
+    )
+    consumer.subscribe([args.commands_topic])
+    try:
+        with _client(args) as client:
+            service = Service(
+                base, args.start, client, make_producer(args.bootstrap_servers), topic=args.topic
+            )
+            service.run(consumer, stopping)
+    finally:
+        consumer.close()
 
 
 def _injected(dataset: StoredDataset, args: argparse.Namespace) -> StoredDataset:
