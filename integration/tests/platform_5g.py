@@ -25,6 +25,8 @@ POSTGRES = os.environ.get(
     "postgresql://network_intelligence:network_intelligence@127.0.0.1:5432/postgres",
 )
 PARTITIONS = 6
+# Usuario de servico de cada plataforma, criado em __enter__. Os comandos herdam estas variaveis.
+os.environ |= {"API_USER": "servico", "API_PASSWORD": "senha-de-integracao"}
 
 
 def command(project: str, *arguments: str, env: dict[str, str] | None = None) -> str:
@@ -133,6 +135,8 @@ class Platform:
         for future in self.admin.create_topics(topics).values():
             future.result(30)
         command("backend", "alembic", "upgrade", "head", env=self.env)
+        user = ("create-user", os.environ["API_USER"], "--role", "operator")
+        command("backend", "app.manage", *user, env={**self.env, "USER_PASSWORD": os.environ["API_PASSWORD"]})
         self.api.start()
         health = self.api_url.replace("/api/v1", "/health/ready")
         wait_for(lambda: _responds(health), 60, "a API responder")

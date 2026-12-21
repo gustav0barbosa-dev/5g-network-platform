@@ -6,6 +6,7 @@ from pathlib import Path
 
 import httpx
 
+from network_simulator.auth import ApiAuth
 from network_simulator.config import load_config
 from network_simulator.dataset import FORMATS, MANIFEST, Dataset, write_dataset
 from network_simulator.errors import SimulatorError
@@ -126,7 +127,8 @@ def _generate(args: argparse.Namespace) -> None:
 
 def _client(args: argparse.Namespace) -> httpx.Client:
     try:
-        return httpx.Client(base_url=args.api_url, timeout=args.timeout)
+        auth = ApiAuth.from_environment(args.api_url)
+        return httpx.Client(base_url=args.api_url, timeout=args.timeout, auth=auth)
     except (httpx.InvalidURL, ValueError) as exc:
         raise SimulatorError(f"Endereço da API inválido: {args.api_url}") from exc
 

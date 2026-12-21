@@ -11,6 +11,7 @@ import httpx
 
 from network_analytics import VERSION
 from network_analytics.artifact import load_artifact, save_artifact
+from network_analytics.auth import ApiAuth
 from network_analytics.classification import evaluate_approaches
 from network_analytics.classifier import Selection
 from network_analytics.dataset import MINUTE, Shares, isoformat, load_answer_key, load_metrics
@@ -258,9 +259,14 @@ def _analyze(options: argparse.Namespace) -> None:
     print(f"Gravada em {path}")
 
 
+def _client(options: argparse.Namespace) -> httpx.Client:
+    auth = ApiAuth.from_environment(options.api_url)
+    return httpx.Client(base_url=options.api_url, timeout=options.timeout, auth=auth)
+
+
 def _publish(options: argparse.Namespace) -> None:
     document = load_analysis(options.folder)
-    with httpx.Client(base_url=options.api_url, timeout=options.timeout) as client:
+    with _client(options) as client:
         status = publish(document, client)
     situation = "registrada" if status == 201 else "já estava registrada, sem alterações"
     print(f"Análise {document['id']} {situation}, com {len(document['anomalies'])} alertas")
@@ -277,7 +283,7 @@ def _stream(options: argparse.Namespace) -> None:
     stopping = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopping.set())
-    with httpx.Client(base_url=options.api_url, timeout=options.timeout) as client:
+    with _client(options) as client:
         run_stream(
             load_operational(options.artifact),
             client,

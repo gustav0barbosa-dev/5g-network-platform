@@ -5,6 +5,11 @@ x-backend-environment: &backend-environment
   DATABASE_URL: postgresql+psycopg://network_intelligence:${POSTGRES_PASSWORD:-network_intelligence}@postgres:5432/network_intelligence
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
 
+# Conta dos processos que falam com a API.
+x-api-credentials: &api-credentials
+  API_USER: servico
+  API_PASSWORD: ${SERVICE_PASSWORD:-servico-demo}
+
 # As migracoes rodam na subida do backend; os consumidores esperam por elas e pelos topicos.
 x-worker-dependencies: &worker-dependencies
   backend:
@@ -32,7 +37,12 @@ services:
 
   backend:
     build: ./backend
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      JWT_SECRET: ${JWT_SECRET:-}
+      # So na maquina local: a API escuta em 127.0.0.1. Quem ja existe nao e alterado.
+      BOOTSTRAP_USERS: >-
+        operador:operator:${OPERATOR_PASSWORD:-operador-demo},leitura:reader:${READER_PASSWORD:-leitura-demo},servico:operator:${SERVICE_PASSWORD:-servico-demo}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -106,6 +116,7 @@ services:
     build: ./analytics
     command: ["stream", "--artifact", "/artifact", "--api-url", "http://backend:8000/api/v1", "--state", "/state"]
     environment:
+      <<: *api-credentials
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     volumes:
       - ${DETECTOR_ARTIFACT:-./analytics/artifacts/operational}:/artifact:ro

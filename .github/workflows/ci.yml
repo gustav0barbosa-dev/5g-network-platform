@@ -116,11 +116,22 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env: # usuario de demonstracao criado pelo Compose
+      API_USER: servico
+      API_PASSWORD: servico-demo
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build --wait --wait-timeout 180
       - run: curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
-      - run: curl --fail --silent --show-error http://127.0.0.1:8000/api/v1/cells
+      - name: Entrar na API
+        run: |
+          api=http://127.0.0.1:8000/api/v1
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' $api/cells)" = 401
+          token=$(curl --fail --silent --show-error --data-urlencode "username=$API_USER" \
+            --data-urlencode "password=$API_PASSWORD" $api/auth/login | jq -r .access_token)
+          curl --fail --silent --show-error --header "Authorization: Bearer $token" $api/cells
+          echo "::add-mask::$token"
+          echo "API_TOKEN=$token" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -156,6 +167,6 @@ jobs:
           grep -E ' registrada, com [0-9]+ alertas' first.txt
           python -m network_analytics publish output/ci --api-url $api | tee second.txt
           grep -E 'já estava registrada, sem alterações' second.txt
-          curl --fail --silent --show-error "$api/analyses?limit=1"
+          curl --fail --silent --show-error --header "Authorization: Bearer $API_TOKEN" "$api/analyses?limit=1"
       - if: failure()
         run: docker compose logs
