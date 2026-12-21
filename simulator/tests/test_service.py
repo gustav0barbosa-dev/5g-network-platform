@@ -104,7 +104,8 @@ def test_injection_changes_only_what_was_not_sent(setup, raw):
     advance(service, clock, 20)
     (event,) = api.injected
     assert (event["started_at"], event["ended_at"]) == ("2026-02-09T11:30:00Z", "2026-02-09T12:00:00Z")
-    assert "Injetado" in " ".join(item.get("message", "") for item in api.progress)
+    messages = [item.get("message") for item in api.progress]
+    assert "Injetado: interferência em CELL-001 a partir de 09/02/2026 08:30" in messages
 
     # A mesma sessao sem a injecao: mesmos ids, e valores diferentes so na janela e na celula.
     command = Start(type="start", session_id=SESSION, name="Teste", speed=60, hours=2)

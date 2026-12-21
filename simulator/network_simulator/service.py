@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 import httpx
 from confluent_kafka import KafkaError, Message
@@ -30,6 +31,12 @@ logger = logging.getLogger("network_simulator.service")
 COMMANDS_TOPIC = "simulation-commands"
 REPORT_SECONDS = 2.0
 POLL_SECONDS = 0.2
+EVENT_LABELS = {
+    EventType.CONGESTION: "congestionamento",
+    EventType.INTERFERENCE: "interferência",
+    EventType.OUTAGE: "queda da célula",
+    EventType.BACKHAUL_DEGRADATION: "degradação de backhaul",
+}
 
 
 class Start(StrictModel):
@@ -187,7 +194,8 @@ class Session:
             self._report("RUNNING", f"Injeção recusada: {exc}")
             return
         self.run.apply(changed, command.cell_code)
-        text = f"{command.event_type} em {command.cell_code} a partir de {event['started_at']}"
+        start = datetime.fromisoformat(event["started_at"]).astimezone(ZoneInfo(self.run.config.timezone))
+        text = f"{EVENT_LABELS[command.event_type]} em {command.cell_code} a partir de {start:%d/%m/%Y %H:%M}"
         logger.info("Injetado: %s", text)
         self._report("RUNNING", f"Injetado: {text}")
 
