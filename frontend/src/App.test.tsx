@@ -106,6 +106,18 @@ describe('com a sessão aberta', () => {
     await waitFor(() => expect(calls.filter((call) => call.path === '/overview').length).toBeGreaterThan(1))
   })
 
+  it('sem a conexão de eventos, a tela se atualiza por consulta', async () => {
+    let active = 2
+    fakeApi({ ...base, 'GET /overview': () => ({ ...OVERVIEW, active_incidents: active }) })
+    open('/')
+    expect(await screen.findByRole('group', { name: 'Incidentes ativos' })).toHaveTextContent('Incidentes ativos2')
+    expect(screen.getByText('Reconectando')).toBeInTheDocument()
+    active = 7
+    await waitFor(() =>
+      expect(screen.getByRole('group', { name: 'Incidentes ativos' })).toHaveTextContent('Incidentes ativos7'),
+    )
+  })
+
   it('o operador reconhece um incidente com nota', async () => {
     let current = incident()
     const calls = fakeApi({
