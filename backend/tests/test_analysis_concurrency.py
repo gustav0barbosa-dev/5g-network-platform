@@ -21,7 +21,7 @@ URL = "/api/v1/analyses"
 
 
 @pytest.fixture
-def payload(migrated_database):
+def payload(migrated_database, as_operator):
     suffix = uuid.uuid4().hex[:8].upper()
     code = f"CELL-{suffix}"
     with SessionLocal.begin() as session:

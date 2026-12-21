@@ -29,4 +29,5 @@ def test_migrations_are_reversible(alembic_config, migrated_database):
         "incidents",
         "incident_anomalies",
         "incident_events",
+        "users",
     } <= set(inspect(engine).get_table_names())

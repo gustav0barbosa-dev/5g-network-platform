@@ -9,3 +9,4 @@ pandas==3.1.2
 pyarrow==26.0.1
 python-multipart==0.0.34
 confluent-kafka==2.16.2
+pyjwt==2.15.1

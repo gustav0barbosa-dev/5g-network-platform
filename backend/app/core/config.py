@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     )
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
+    JWT_SECRET: str = Field(default="", description="Vazio: aleatorio a cada inicio")
+    JWT_EXPIRES_MINUTES: int = Field(default=480, gt=0)
+    BOOTSTRAP_USERS: str = Field(default="", description="usuario:papel:senha, separados por virgula")
+
     INGESTION_MAX_FILE_MB: int = Field(default=20, gt=0)
     INGESTION_MAX_ROWS: int = Field(default=100_000, gt=0)
 

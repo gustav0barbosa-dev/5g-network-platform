@@ -8,6 +8,7 @@ from app.modules.ingestions.models import IngestionBatch, IngestionRejection
 from app.modules.metrics.models import NetworkMetric
 from app.modules.regions.models import Region
 from app.modules.simulations.models import SimulationEvent, SimulationRun
+from app.modules.users.models import User
 
 __all__ = [
     "AnalysisRun",
@@ -26,4 +27,5 @@ __all__ = [
     "RiskAssessment",
     "SimulationEvent",
     "SimulationRun",
+    "User",
 ]

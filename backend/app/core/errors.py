@@ -23,6 +23,16 @@ class DomainError(Exception):
         self.message = message
 
 
+class UnauthorizedError(DomainError):
+    status_code = 401
+    code = "unauthorized"
+
+
+class ForbiddenError(DomainError):
+    status_code = 403
+    code = "forbidden"
+
+
 class NotFoundError(DomainError):
     status_code = 404
     code = "not_found"
@@ -58,7 +68,10 @@ def _response(status: int, code: str, message: str, details: list[dict] | None =
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
-        return _response(exc.status_code, exc.code, exc.message)
+        response = _response(exc.status_code, exc.code, exc.message)
+        if exc.status_code == 401:
+            response.headers["WWW-Authenticate"] = "Bearer"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
