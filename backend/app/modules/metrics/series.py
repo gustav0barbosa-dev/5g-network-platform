@@ -74,6 +74,8 @@ class MetricSeries(BaseModel):
     cell_id: uuid.UUID
     cell_code: str
     bucket: Bucket
+    start: datetime
+    end: datetime = Field(description="Exclusivo")
     points: list[SeriesPoint]
 
 
@@ -82,43 +84,50 @@ def get_series(
     cell_id: uuid.UUID,
     *,
     bucket: Bucket,
-    start: datetime,
-    end: datetime,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    hours: int = 24,
     simulation_run_id: uuid.UUID | None = None,
     analysis_run_id: uuid.UUID | None = None,
 ) -> MetricSeries:
-    """A analise, quando informada, define a simulacao e o modelo da faixa esperada."""
-    if start >= end:
-        raise InvalidInputError("start deve ser anterior a end")
-    if (end - start) / WIDTH[bucket] > MAX_POINTS:
-        raise InvalidInputError(f"Período longo demais para {bucket}: o máximo é {MAX_POINTS} pontos")
+    """A analise, quando informada, define a simulacao e o modelo da faixa esperada.
+
+    Sem end, a serie termina na ultima medicao; sem start, comeca `hours` horas antes do fim.
+    """
     cell = get_cell(session, cell_id)
-    band = None
+    model_version_id = None
     if analysis_run_id is not None:
         run = get_analysis_run(session, analysis_run_id)
         if simulation_run_id not in (None, run.simulation_run_id):
             raise InvalidInputError("A análise é de outra simulação")
         simulation_run_id = run.simulation_run_id
-        # Um dia mistura 24 horas diferentes: nao ha uma faixa esperada so.
-        if bucket != Bucket.DAY:
-            band = find_band(session, run.model_version_id, cell_id)
+        model_version_id = run.model_version_id
     elif simulation_run_id is not None:
         get_simulation(session, simulation_run_id)
+    # Um dia mistura 24 horas diferentes, e medicoes sem simulacao nao tem modelo.
+    has_band = bucket != Bucket.DAY and simulation_run_id is not None
+    band = find_band(session, cell_id, model_version_id) if has_band else None
+
+    mine = [NetworkMetric.cell_id == cell_id]
+    if simulation_run_id is not None:
+        mine.append(NetworkMetric.simulation_run_id == simulation_run_id)
+    if end is None:
+        last = session.scalar(select(func.max(NetworkMetric.timestamp)).where(*mine))
+        end = (last or datetime.now(UTC)) + timedelta(microseconds=1)
+    start = start or end - timedelta(hours=hours)
+    if start >= end:
+        raise InvalidInputError("start deve ser anterior a end")
+    if (end - start) / WIDTH[bucket] > MAX_POINTS:
+        raise InvalidInputError(f"Período longo demais para {bucket}: o máximo é {MAX_POINTS} pontos")
 
     moment = func.date_bin(WIDTH[bucket], NetworkMetric.timestamp, ORIGIN).label("moment")
     averages = [func.avg(getattr(NetworkMetric, name)).label(name) for name in AVERAGED]
     query = (
         select(moment, func.count().label("samples"), *averages)
-        .where(
-            NetworkMetric.cell_id == cell_id,
-            NetworkMetric.timestamp >= start,
-            NetworkMetric.timestamp < end,
-        )
+        .where(*mine, NetworkMetric.timestamp >= start, NetworkMetric.timestamp < end)
         .group_by(moment)
         .order_by(moment)
     )
-    if simulation_run_id is not None:
-        query = query.where(NetworkMetric.simulation_run_id == simulation_run_id)
     points = [
         SeriesPoint(
             timestamp=row.moment,
@@ -128,7 +137,9 @@ def get_series(
         )
         for row in session.execute(query)
     ]
-    return MetricSeries(cell_id=cell.id, cell_code=cell.cell_code, bucket=bucket, points=points)
+    return MetricSeries(
+        cell_id=cell.id, cell_code=cell.cell_code, bucket=bucket, start=start, end=end, points=points
+    )
 
 
 def _rounded(value) -> float | None:

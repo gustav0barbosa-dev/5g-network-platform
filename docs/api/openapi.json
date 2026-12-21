@@ -1043,26 +1043,52 @@
           {
             "name": "start",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "Início, inclusivo; fuso obrigatório",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sem ele, `hours` antes do fim",
               "title": "Start"
             },
-            "description": "Início, inclusivo; fuso obrigatório"
+            "description": "Sem ele, `hours` antes do fim"
           },
           {
             "name": "end",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "Fim, exclusivo; fuso obrigatório",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exclusivo; sem ele, a última medição",
               "title": "End"
             },
-            "description": "Fim, exclusivo; fuso obrigatório"
+            "description": "Exclusivo; sem ele, a última medição"
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 8784,
+              "minimum": 1,
+              "default": 24,
+              "title": "Hours"
+            }
           },
           {
             "name": "bucket",
@@ -4337,6 +4363,17 @@
           "bucket": {
             "$ref": "#/components/schemas/Bucket"
           },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End",
+            "description": "Exclusivo"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/SeriesPoint"
@@ -4350,6 +4387,8 @@
           "cell_id",
           "cell_code",
           "bucket",
+          "start",
+          "end",
           "points"
         ],
         "title": "MetricSeries"

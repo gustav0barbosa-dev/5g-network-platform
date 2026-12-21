@@ -118,6 +118,14 @@ def test_series_limits(client, measured):
     assert series(client, str(uuid.uuid4())).status_code == 404
 
 
+def test_series_follows_the_last_measurement(client, measured):
+    body = client.get(SERIES, params={"cell_id": measured, "hours": 1}).json()
+    assert body["points"][-1]["timestamp"] == "2026-01-05T01:00:00Z"
+    assert len(body["points"]) == 12
+    empty = client.get("/api/v1/cells").json()[-1]["id"]
+    assert client.get(SERIES, params={"cell_id": empty}).json()["points"] == []
+
+
 def reference(body, codes, **changes):
     values = {"latency_ms": [float(hour) for hour in range(48)], "sinr": [None] * 48}
     cells = [{"cell_code": c, "median": values, "scale": {"latency_ms": [0.5] * 48}} for c in codes]
@@ -145,6 +153,11 @@ def test_expected_band_follows_the_local_hour(client, network):  # noqa: F811
     assert [point["expected"]["latency_ms"]["median"] for point in points] == [9, 33]
     assert points[0]["expected"] == {"latency_ms": {"low": 9 - BAND / 2, "median": 9, "high": 9 + BAND / 2}}
     assert series(client, cell, **params | {"bucket": "1d"}).json()["points"][0]["expected"] == {}
+    # Sem analise, vale a referencia publicada por ultimo; sem simulacao, nao ha faixa.
+    without = {"end": params["end"], "bucket": "1h"}
+    found = series(client, cell, **without, simulation_run_id=run_id).json()["points"]
+    assert [point["expected"] for point in found] == [point["expected"] for point in points]
+    assert series(client, cell, **without).json()["points"][0]["expected"] == {}
     other = simulation([]) | {"started_at": iso(START)}
     client.post("/api/v1/simulations", json=other)
     assert series(client, cell, **params, simulation_run_id=other["id"]).status_code == 422

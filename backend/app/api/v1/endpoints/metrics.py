@@ -42,8 +42,9 @@ def list_metrics(
 def get_metric_series(
     session: SessionDep,
     cell_id: uuid.UUID,
-    start: Annotated[AwareDatetime, Query(description="Início, inclusivo; fuso obrigatório")],
-    end: Annotated[AwareDatetime, Query(description="Fim, exclusivo; fuso obrigatório")],
+    start: Annotated[AwareDatetime | None, Query(description="Sem ele, `hours` antes do fim")] = None,
+    end: Annotated[AwareDatetime | None, Query(description="Exclusivo; sem ele, a última medição")] = None,
+    hours: Annotated[int, Query(ge=1, le=8784)] = 24,
     bucket: Annotated[Bucket, Query(description="Dias em UTC")] = Bucket.FIVE_MINUTES,
     simulation_run_id: uuid.UUID | None = None,
     analysis_run_id: Annotated[
@@ -56,6 +57,7 @@ def get_metric_series(
         bucket=bucket,
         start=start,
         end=end,
+        hours=hours,
         simulation_run_id=simulation_run_id,
         analysis_run_id=analysis_run_id,
     )

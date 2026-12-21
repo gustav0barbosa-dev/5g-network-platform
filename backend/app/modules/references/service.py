@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -39,7 +39,8 @@ def save_reference(session: Session, data: SeasonalReferenceCreate) -> int:
         session.execute(
             statement.on_conflict_do_update(
                 index_elements=["model_version_id", "cell_id"],
-                set_={name: statement.excluded[name] for name in ("timezone", "median", "scale")},
+                set_={name: statement.excluded[name] for name in ("timezone", "median", "scale")}
+                | {"updated_at": func.now()},
             )
         )
         session.commit()
@@ -71,10 +72,12 @@ class ExpectedBand:
         return found
 
 
-def find_band(session: Session, model_version_id: uuid.UUID, cell_id: uuid.UUID) -> ExpectedBand | None:
-    reference = session.scalar(
-        select(SeasonalReference).where(
-            SeasonalReference.model_version_id == model_version_id, SeasonalReference.cell_id == cell_id
-        )
-    )
+def find_band(
+    session: Session, cell_id: uuid.UUID, model_version_id: uuid.UUID | None
+) -> ExpectedBand | None:
+    """Sem modelo, a publicada por ultimo: uma simulacao ao vivo so tem analise depois do primeiro alerta."""
+    query = select(SeasonalReference).where(SeasonalReference.cell_id == cell_id)
+    if model_version_id is not None:
+        query = query.where(SeasonalReference.model_version_id == model_version_id)
+    reference = session.scalar(query.order_by(SeasonalReference.updated_at.desc()).limit(1))
     return ExpectedBand(reference) if reference else None
