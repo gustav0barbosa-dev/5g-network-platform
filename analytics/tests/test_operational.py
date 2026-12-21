@@ -14,7 +14,9 @@ from network_analytics.operational import (
     analysis_document,
     analyze_period,
     load_operational,
+    reference_document,
     train_classifier,
+    write_analysis,
 )
 from network_analytics.publisher import publish
 from network_analytics.training import train
@@ -225,3 +227,42 @@ def test_publish_timeout():
     client = httpx.Client(base_url="http://api/api/v1", transport=httpx.MockTransport(handler))
     with pytest.raises(operational.AnalyticsError, match="reenvio não duplica"):
         publish({"id": "a"}, client)
+
+
+def test_reference_document(trained):
+    operational = load_operational(trained[2])
+    cells = operational.detector.reference.cells
+    document = reference_document(operational, [cells[0], "OUTRA-001"])
+    (item,) = document["cells"]
+    assert item["cell_code"] == cells[0] and set(item["median"]) == set(item["scale"]) == set(INDICATORS)
+    assert all(len(values) == 48 for values in item["median"].values())
+    json.dumps(document, allow_nan=False)
+    assert reference_document(operational, ["OUTRA-001"]) is None
+
+
+def test_publish_with_the_reference(trained, tmp_path, monkeypatch, capsys):
+    folder, _, artifact = trained
+    write_analysis(analysis_document(load_operational(artifact), folder, new_network=False), tmp_path)
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.path, json.loads(request.read())))
+        return httpx.Response(201 if request.method == "POST" else 200, json={})
+
+    def client(_):
+        return httpx.Client(base_url="http://api.test/api/v1", transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(cli, "_client", client)
+    command = ["publish", str(tmp_path), "--api-url", "http://api.test/api/v1", "--artifact", str(artifact)]
+    assert cli.main(command) == 0
+    assert [call[:2] for call in calls] == [
+        ("POST", "/api/v1/analyses"),
+        ("PUT", "/api/v1/seasonal-references"),
+    ]
+    assert calls[0][2]["model_version"] == calls[1][2]["model_version"]
+
+    other = json.loads((tmp_path / "analysis.json").read_text(encoding="utf-8"))
+    other["model_version"]["artifact_sha256"] = "0" * 64
+    write_analysis(other, tmp_path)
+    assert cli.main(command) == 1 and len(calls) == 2
+    assert "não é o artefato" in capsys.readouterr().err

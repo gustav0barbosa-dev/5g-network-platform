@@ -24,7 +24,8 @@ from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, KafkaExcepti
 
 from network_analytics.dataset import Manifest, _parse_instant
 from network_analytics.errors import AnalyticsError
-from network_analytics.operational import Operational
+from network_analytics.operational import Operational, reference_document
+from network_analytics.publisher import publish_reference
 from network_analytics.streaming import RunDetector, check_supported, parse_event
 
 logger = logging.getLogger("network_analytics.stream")
@@ -98,10 +99,15 @@ class Router:
     """Separa as mensagens por simulacao e junta os passos que cada uma produz."""
 
     def __init__(
-        self, operational: Operational, tolerance: int, find: Callable[[str], Manifest | None]
+        self,
+        operational: Operational,
+        tolerance: int,
+        find: Callable[[str], Manifest | None],
+        started: Callable[[Manifest], None] = lambda _: None,
     ) -> None:
         check_supported(operational)
         self.operational, self.tolerance, self._find = operational, tolerance, find
+        self._started = started
         self.partitions: set[int] = set()
         self.offsets: dict[int, int] = {}
         self.runs: dict[str, RunDetector] = {}
@@ -135,6 +141,7 @@ class Router:
             if manifest := self._find(run_id):
                 run = self.runs[run_id] = RunDetector(self.operational, manifest, self.tolerance)
                 logger.info("Simulação %s: análise %s iniciada", run_id, run.analysis_id)
+                self._started(manifest)
                 return run
         except AnalyticsError as exc:
             reason = str(exc)
@@ -217,7 +224,16 @@ def run_stream(
     operational: Operational, client: httpx.Client, options: Options, stopping: threading.Event
 ) -> None:
     """Roda ate `stopping`. O estado e gravado na saida, e nenhuma avaliacao fica pela metade."""
-    router = Router(operational, options.tolerance, Simulations(client, stopping))
+
+    def started(manifest: Manifest) -> None:
+        # So alimenta os graficos: uma falha aqui nao pode parar a deteccao.
+        try:
+            if document := reference_document(operational, manifest.cells):
+                publish_reference(document, client)
+        except AnalyticsError as exc:
+            logger.warning("Faixa esperada não publicada: %s", exc)
+
+    router = Router(operational, options.tolerance, Simulations(client, stopping), started)
     path = options.state / "state.npz"
     resumed = router.load(path)
     consumer = Consumer(

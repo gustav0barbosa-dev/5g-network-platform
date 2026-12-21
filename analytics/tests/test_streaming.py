@@ -387,6 +387,15 @@ def test_unknown_cells_and_unknown_simulation_are_ignored(network):
     assert not router.runs
 
 
+def test_new_simulation_is_announced_once(network):
+    operational, metrics, _ = network
+    started = []
+    router = Router(operational, TOLERANCE, lambda _: metrics.manifest, started.append)
+    for partition, item in events(metrics)[:5]:
+        router.add(partition, 0, encode(item), {})
+    assert started == [metrics.manifest]
+
+
 def test_state_of_another_artifact_is_discarded(network, tmp_path):
     operational, metrics, _ = network
     feed = Feed(operational, metrics.manifest)

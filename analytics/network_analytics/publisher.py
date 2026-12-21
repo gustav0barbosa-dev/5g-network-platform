@@ -26,9 +26,18 @@ def load_analysis(folder: Path) -> dict[str, Any]:
 
 def publish(document: dict[str, Any], client: httpx.Client) -> int:
     """O client precisa ter base_url em /api/v1. Devolve o status: 201 (nova) ou 200 (ja existia)."""
-    where = "POST /analyses"
+    return _send(client, "POST", "/analyses", document)
+
+
+def publish_reference(document: dict[str, Any], client: httpx.Client) -> int:
+    """A referencia sazonal, de onde o painel tira a faixa esperada. Pode ser repetido."""
+    return _send(client, "PUT", "/seasonal-references", document)
+
+
+def _send(client: httpx.Client, method: str, path: str, document: dict[str, Any]) -> int:
+    where = f"{method} {path}"
     try:
-        response = client.post("/analyses", json=document)
+        response = client.request(method, path, json=document)
     except httpx.TimeoutException as exc:
         raise AnalyticsError(
             f"A API não respondeu a tempo em {where}. Rode de novo: o reenvio não duplica nada, "

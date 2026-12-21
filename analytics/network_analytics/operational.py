@@ -31,6 +31,7 @@ from network_analytics.classifier import (
     train_approaches,
 )
 from network_analytics.dataset import (
+    INDICATORS,
     OUTAGE,
     Event,
     Manifest,
@@ -253,6 +254,47 @@ def analysis_document(
     }
 
 
+def model_version(operational: Operational) -> dict:
+    return {
+        "name": MODEL_NAME,
+        "version": VERSION,
+        "artifact_sha256": operational.sha256,
+        "details": {
+            "detector": operational.detector.selected.name,
+            "detector_sha256": operational.metadata["detector"]["sha256"],
+            "classifier": operational.selected,
+            "cuts": operational.metadata["approaches"][operational.selected]["cuts"],
+        },
+    }
+
+
+def reference_document(operational: Operational, cells) -> dict | None:
+    """Valor esperado por hora local, para a faixa dos graficos. None se nenhuma celula esta na referencia."""
+    reference = operational.detector.reference
+    known = [position for position, code in enumerate(reference.cells) if code in set(cells)]
+
+    def by_indicator(values: np.ndarray) -> dict[str, list[float | None]]:
+        return {
+            name: [None if np.isnan(value) else round(float(value), 4) for value in values[:, column]]
+            for column, name in enumerate(INDICATORS)
+        }
+
+    if not known:
+        return None
+    return {
+        "model_version": model_version(operational),
+        "timezone": operational.detector.metadata["training"]["timezone"],
+        "cells": [
+            {
+                "cell_code": reference.cells[position],
+                "median": by_indicator(reference.median[position]),
+                "scale": by_indicator(reference.scale[position]),
+            }
+            for position in known
+        ],
+    }
+
+
 def analysis_header(
     operational: Operational, manifest: Manifest, analysis_id: str, limits, *, new_network: bool
 ) -> dict:
@@ -260,17 +302,7 @@ def analysis_header(
     return {
         "format": FORMAT,
         "id": analysis_id,
-        "model_version": {
-            "name": MODEL_NAME,
-            "version": VERSION,
-            "artifact_sha256": operational.sha256,
-            "details": {
-                "detector": operational.detector.selected.name,
-                "detector_sha256": operational.metadata["detector"]["sha256"],
-                "classifier": operational.selected,
-                "cuts": operational.metadata["approaches"][operational.selected]["cuts"],
-            },
-        },
+        "model_version": model_version(operational),
         "simulation_run_id": manifest.simulation_run_id,
         "risk_policy_version": POLICY["version"],
         "new_network": new_network,

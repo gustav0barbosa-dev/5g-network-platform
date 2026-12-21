@@ -23,11 +23,12 @@ from network_analytics.operational import (
     analysis_document,
     analyze_period,
     load_operational,
+    reference_document,
     risk_check,
     train_classifier,
     write_analysis,
 )
-from network_analytics.publisher import load_analysis, publish
+from network_analytics.publisher import load_analysis, publish, publish_reference
 from network_analytics.report import (
     format_alert,
     format_classification,
@@ -109,6 +110,9 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("folder", type=Path, help="pasta gerada por analyze")
     command.add_argument("--api-url", required=True, help="ex.: http://127.0.0.1:8001/api/v1")
     command.add_argument("--timeout", type=float, default=60, help="segundos (padrão: %(default)s)")
+    command.add_argument(
+        "--artifact", type=Path, help="o de analyze: envia também a faixa esperada, para os gráficos"
+    )
     command.set_defaults(run=_publish)
 
     command = commands.add_parser("stream", help="detecção contínua a partir do Kafka; roda até ser parado")
@@ -267,9 +271,23 @@ def _client(options: argparse.Namespace) -> httpx.Client:
 def _publish(options: argparse.Namespace) -> None:
     document = load_analysis(options.folder)
     with _client(options) as client:
+        reference = _reference(options, document)
         status = publish(document, client)
+        if reference:
+            publish_reference(reference, client)
     situation = "registrada" if status == 201 else "já estava registrada, sem alterações"
     print(f"Análise {document['id']} {situation}, com {len(document['anomalies'])} alertas")
+
+
+def _reference(options: argparse.Namespace, document: dict) -> dict | None:
+    if not options.artifact:
+        return None
+    operational = load_operational(options.artifact)
+    if operational.sha256 != document["model_version"]["artifact_sha256"]:
+        raise AnalyticsError("--artifact não é o artefato que gerou esta análise")
+    if document["new_network"]:
+        raise AnalyticsError("Em rede nova a referência não vem do artefato: publique sem --artifact")
+    return reference_document(operational, operational.detector.reference.cells)
 
 
 def _stream(options: argparse.Namespace) -> None:
