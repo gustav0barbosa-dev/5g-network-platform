@@ -125,7 +125,7 @@ JSON nativo (`*.json`, sem pickle) e o `metadata.json` guarda o SHA-256 de todos
 versões das bibliotecas, inclusive xgboost. O `detector/model.joblib` continua sujeito ao aviso acima. O
 `analysis.json` não depende da hora da execução: a mesma entrada gera os mesmos IDs (uuid5) e os mesmos bytes.
 
-`publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
+`publish` e `stream` entram na API com `API_USER` e `API_PASSWORD`, de um usuário operador. `publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
 
 ## Detecção contínua
 
@@ -136,7 +136,8 @@ python -m network_analytics stream --artifact artifacts/operational --api-url ht
 Consome `network-metrics`, avalia cada instante quando a marca d'água passa dele e publica as avaliações em
 `analysis-results`. Roda até ser parado. Usa o artefato sem reajuste e chega ao resultado de `analyze`. Busca período,
 fuso e células da simulação na API, e nunca o gabarito. `--tolerance-minutes` (padrão: 10) é o atraso aceito. No
-Compose é o serviço `detector`, no perfil de mesmo nome. Funcionamento, garantias e limitações:
+Compose é o serviço `detector`, no perfil de mesmo nome. Ao ver uma simulação nova, publica na API a referência
+sazonal do artefato, de onde sai a faixa esperada dos gráficos; `publish --artifact` faz o mesmo para uma análise em lote. Funcionamento, garantias e limitações:
 [`STREAMING.md`](../docs/architecture/STREAMING.md).
 
 ## Testes

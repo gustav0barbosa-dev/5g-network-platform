@@ -32,6 +32,7 @@ treinado em `analytics/artifacts/operational` ([como treinar](../../analytics/RE
 docker compose --profile detector up -d --build
 
 cd simulator
+$env:API_USER = 'servico'; $env:API_PASSWORD = 'servico-demo'
 python -m network_simulator stream output/development --api-url http://127.0.0.1:8000/api/v1 --create-cells `
   --speed 60x --hours 12 --scenario scenarios/backhaul.yaml --output output/ao-vivo
 ```
@@ -41,8 +42,25 @@ as métricas são gravadas, mas não há detecção. Para acompanhar:
 
 ```powershell
 docker compose logs -f detector analysis-consumer
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/analyses?limit=1   # mode = stream, status = running ou completed
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/analyses?limit=1 -Headers $auth   # mode = stream, status = running ou completed
 ```
+
+(`$auth` é o cabeçalho com o token, como no [README](../../README.md#importar-métricas).)
+
+## Controle pela interface
+
+```
+frontend ──HTTP──► API ──► simulation-commands ──► simulator serve ──► network-metrics
+                    ▲                                    │
+                    └────── HTTP: gabarito e andamento ──┘
+```
+
+O backend publica comandos, e o simulador os executa sem acesso ao banco. A API recusa uma segunda simulação enquanto
+houver uma ativa, o que o banco garante por índice único parcial. Uma sessão sem notícia do simulador por 30 s é tratada
+como sem resposta e pode ser encerrada pela interface. O resto do fluxo é o mesmo do `stream`.
+
+A injeção com a transmissão em andamento mantém o id da simulação e muda só medições ainda não enviadas. Roteiro:
+[`DEMO.md`](../runbooks/DEMO.md).
 
 ## Garantias de entrega
 
@@ -160,6 +178,7 @@ Os testes de integração criam e apagam bancos e tópicos próprios. Se o Postg
 - **Medições sem simulação** (`source=batch`) são gravadas, mas não avaliadas: não há período nem fuso conhecidos.
 - **Uma transmissão por simulação:** depois de concluída, reenviar os mesmos dados não altera nada. Para repetir a
   demonstração, mude o nome em `scenario` no YAML, o que gera outra simulação.
-- **A degradação é escolhida antes de começar:** ela surge no meio da transmissão, mas o YAML é lido no início. Injetar
-  por comando, com a transmissão em andamento, depende da decisão D-C (Etapa 6).
+- **A simulação ao vivo não é retomada:** se o serviço `simulator` cair, a sessão termina como falha. O que já foi
+  transmitido continua gravado e analisado.
+- **`stream` pela linha de comando lê as degradações no início.** Injetar com a transmissão em andamento é só pela API.
 - **Dados sintéticos:** os tempos valem para esta máquina e este volume.

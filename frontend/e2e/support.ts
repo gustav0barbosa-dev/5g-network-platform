@@ -44,8 +44,7 @@ export async function capture(page: Page, name: string) {
   await page.screenshot({
     path: `${folder}/${name}.png`,
     animations: 'disabled',
-    // O aviso de incidente novo só aparece na captura que fala dele.
-    style: name === 'monitoramento' ? '' : '.MuiSnackbar-root { display: none }',
+    style: '.MuiSnackbar-root { display: none }', // o aviso de incidente novo cobriria parte da página
   })
   await page.setViewportSize(view)
 }

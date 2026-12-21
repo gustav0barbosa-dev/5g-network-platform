@@ -1,6 +1,6 @@
 # Roadmap de implementação
 
-Uma etapa só é concluída com código, testes e documentação. Atualizado em 17/12/2026.
+Uma etapa só é concluída com código, testes e documentação. Atualizado em 21/12/2026.
 
 | Etapa | Branch | Situação |
 |---|---|---|
@@ -9,8 +9,8 @@ Uma etapa só é concluída com código, testes e documentação. Atualizado em 
 | 2. Network Simulator | `feature/network-simulator` | Concluída na branch; falta o merge |
 | 3. Analytics Engine | `feature/anomaly-detection` | Concluída na branch; falta o merge |
 | 4. Inteligência operacional | `feature/risk-intelligence` | Concluída na branch; falta o merge |
-| 5. Streaming | `feature/kafka-streaming` | Não iniciada |
-| 6. API e frontend | `feature/dashboard` | Não iniciada |
+| 5. Streaming | `feature/kafka-streaming` | Implementada na branch; falta a CI no GitHub |
+| 6. API e frontend | `feature/dashboard` | Implementada na branch, exceto a tela de desempenho do modelo; falta a CI no GitHub |
 | 7. MLOps e observabilidade | a definir | Não iniciada |
 | 8. Entrega | a definir | Não iniciada |
 
@@ -77,6 +77,13 @@ Critério: superar o limiar único e medir por tipo, por severidade e por evento
 
 Streaming, descrito em [`STREAMING.md`](STREAMING.md).
 
-## Etapas 6 a 8
+## Etapa 6
+
+- [x] API do dashboard, simulação ao vivo, eventos por SSE, login com dois papéis e tipos gerados do OpenAPI
+- [x] Telas de visão geral, monitoramento, anomalias, risco e incidentes
+- [x] Demonstração, passos 1 a 8, por teste ponta a ponta contra o Compose ([guia](../runbooks/DEMO.md))
+- [ ] Tela de desempenho do modelo e passo 9: dependem da Etapa 7
+
+## Etapas 7 e 8
 
 Seguem o plano técnico. Serão detalhadas ao começar, com base nos resultados anteriores.

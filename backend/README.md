@@ -45,6 +45,25 @@ Exemplo com PostgreSQL na 5433 e API na 8001:
 Cada pasta tem um `.env.example` para copiar (no PowerShell: `Copy-Item .env.example .env`). Para subir a API
 local na 8001, use `uvicorn app.main:app --reload --port 8001` e pare antes o container: `docker compose stop backend`.
 
+## Usuários e papéis
+
+Toda rota de `/api/v1`, exceto `POST /auth/login`, exige `Authorization: Bearer <token>`. O papel `reader` faz só GET; `operator`
+faz tudo. Não há cadastro pela API: os usuários são criados por comando, e a senha vem de `USER_PASSWORD` ou é
+pedida no terminal.
+
+```
+python -m app.manage create-user ana --role operator
+docker compose exec backend python -m app.manage create-user ana --role reader
+```
+
+| Variável | Uso |
+|---|---|
+| `JWT_SECRET` | Assina os tokens. Vazia: um segredo aleatório a cada início, e todos precisam entrar de novo |
+| `JWT_EXPIRES_MINUTES` | Validade do token (padrão: 480) |
+| `BOOTSTRAP_USERS` | `nome:papel:senha`, separados por vírgula; `ensure-users` cria os que faltam e não altera os existentes |
+
+As senhas são guardadas com scrypt. Um token vale até vencer, mesmo que o usuário saia pela interface.
+
 ## Testes
 
 ```
@@ -73,6 +92,20 @@ que não corresponde aos componentes, pela política de risco duplicada em `app/
 
 As regras de incidente estão em `app/modules/incidents/rules.py` e em
 [`OPERATIONAL_INTELLIGENCE.md`](../docs/ml/OPERATIONAL_INTELLIGENCE.md#incidentes).
+
+## Dashboard
+
+| Rota | Uso |
+|---|---|
+| `GET /overview` | Células por status, incidentes por severidade e status, risco por região |
+| `GET /risk-summary?analysis_run_id=...` | Distribuição do score, composição média e maiores riscos |
+| `GET /metrics/series?cell_id=...` | Indicadores agregados no banco (`bucket`: `5m`, `1h`, `1d`), com a faixa esperada; até 1.500 pontos |
+| `/simulation-sessions` | Iniciar, injetar degradação, parar e acompanhar uma simulação ao vivo; uma por vez |
+| `GET /events` | Alertas e incidentes por Server-Sent Events, até o token vencer |
+
+A API não executa a simulação: publica comandos no tópico `simulation-commands`, e o serviço `simulator` devolve o
+andamento em `PUT /simulation-sessions/{id}/progress`. `/events` consulta o banco, então funciona com mais de um
+processo da API e com escritas dos consumidores.
 
 ## Consumidores do Kafka
 
