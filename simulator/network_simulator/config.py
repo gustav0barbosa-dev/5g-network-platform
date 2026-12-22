@@ -158,6 +158,15 @@ class DisturbancesConfig(StrictModel):
     missing: MissingConfig | None = None
 
 
+class TrafficTrendConfig(StrictModel):
+    """Mudanca gradual da demanda, que nao e anomalia e nao entra no gabarito: e o drift dos dados.
+
+    A demanda e multiplicada por um fator que cresce em linha reta de 1, no inicio, ate 1 + change, no fim.
+    """
+
+    change: float = Field(gt=-0.9, le=3, description="Variação relativa da demanda no fim da simulação")
+
+
 class SimulationConfig(StrictModel):
     scenario: str = Field(min_length=1, max_length=100)
     seed: int = Field(ge=0)
@@ -169,6 +178,7 @@ class SimulationConfig(StrictModel):
     cells: CellsConfig
     events: EventsConfig = EventsConfig()
     disturbances: DisturbancesConfig | None = None
+    traffic_trend: TrafficTrendConfig | None = None
 
     @field_validator("start")
     @classmethod

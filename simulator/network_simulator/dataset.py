@@ -55,7 +55,12 @@ class Dataset:
 
     @property
     def parameters(self) -> dict[str, Any]:
-        return {"generator_version": GENERATOR_VERSION, "config": self.config.model_dump(mode="json")}
+        config = self.config.model_dump(mode="json")
+        if config["traffic_trend"] is None:
+            del config[
+                "traffic_trend"
+            ]  # opcional e posterior: sem ele, os ids das simulacoes antigas nao mudam
+        return {"generator_version": GENERATOR_VERSION, "config": config}
 
     @property
     def run_id(self) -> uuid.UUID:

@@ -223,6 +223,8 @@ def test_shipped_configurations_are_valid(path):
         "holdout": {"congestion", "interference", "outage", "backhaul_degradation"},
         "replica": {"congestion", "interference", "outage", "backhaul_degradation"},
         "acceptance": {"congestion", "interference", "outage", "backhaul_degradation"},
+        "drift-control": {"congestion", "interference", "outage", "backhaul_degradation"},
+        "drift": {"congestion", "interference", "outage", "backhaul_degradation"},
     }
     assert types == expected.get(path.stem, {path.stem})
 
