@@ -1,0 +1,18 @@
+# Coleta das métricas da plataforma. Sobe com: docker compose --profile monitoring up -d
+# O detector só existe no perfil detector; sem ele, o alvo fica fora do ar (up == 0), sem efeito nos outros.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ["backend:8000"]
+
+  - job_name: consumers
+    static_configs:
+      - targets: ["metrics-consumer:9101", "analysis-consumer:9101"]
+
+  - job_name: detector
+    static_configs:
+      - targets: ["detector:9102"]
