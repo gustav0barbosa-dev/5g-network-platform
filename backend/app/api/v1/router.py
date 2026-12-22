@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     ingestions,
     live,
     metrics,
+    model_monitoring,
     model_versions,
     references,
     regions,
@@ -30,6 +31,7 @@ protected.include_router(dashboard.router)
 protected.include_router(references.router)
 protected.include_router(live.router)
 protected.include_router(model_versions.router)
+protected.include_router(model_monitoring.router)
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)

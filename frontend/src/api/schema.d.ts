@@ -729,6 +729,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model-evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Avaliações por análise e escopo, mais recentes primeiro */
+        get: operations["list_evaluations_api_v1_model_evaluations_get"];
+        /** Substituir a avaliação de uma análise contra o gabarito (network_analytics monitor) */
+        put: operations["replace_evaluations_api_v1_model_evaluations_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inference-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Registrar a latência de inferência de uma janela do detector contínuo */
+        post: operations["record_inference_api_v1_inference_stats_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/{model_id}/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Desempenho da versão: avaliação por escopo, latência e o drift mais recente */
+        get: operations["performance_api_v1_model_versions__model_id__performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/drift-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Relatórios de drift, mais recentes primeiro */
+        get: operations["list_drift_reports_api_v1_drift_reports_get"];
+        /** Substituir o relatório de drift de uma análise (network_analytics monitor) */
+        put: operations["replace_drift_reports_api_v1_drift_reports_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1190,6 +1260,287 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * DriftKind
+         * @enum {string}
+         */
+        DriftKind: "indicator" | "feature";
+        /**
+         * DriftMetric
+         * @enum {string}
+         */
+        DriftMetric: "psi" | "ks";
+        /** DriftReportCreate */
+        DriftReportCreate: {
+            kind: components["schemas"]["DriftKind"];
+            /** Variable */
+            variable: string;
+            metric: components["schemas"]["DriftMetric"];
+            /**
+             * Reference Start
+             * Format: date-time
+             */
+            reference_start: string;
+            /**
+             * Reference End
+             * Format: date-time
+             */
+            reference_end: string;
+            /**
+             * Current Start
+             * Format: date-time
+             */
+            current_start: string;
+            /**
+             * Current End
+             * Format: date-time
+             */
+            current_end: string;
+            /** Value */
+            value: number;
+            /** P Value */
+            p_value: number | null;
+            /** Threshold */
+            threshold: number;
+            /** Alert */
+            alert: boolean;
+            /** Reference Count */
+            reference_count: number;
+            /** Current Count */
+            current_count: number;
+        };
+        /** DriftReportRead */
+        DriftReportRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /**
+             * Analysis Run Id
+             * Format: uuid
+             */
+            analysis_run_id: string;
+            /**
+             * Simulation Run Id
+             * Format: uuid
+             */
+            simulation_run_id: string;
+            kind: components["schemas"]["DriftKind"];
+            /** Variable */
+            variable: string;
+            metric: components["schemas"]["DriftMetric"];
+            /**
+             * Reference Start
+             * Format: date-time
+             */
+            reference_start: string;
+            /**
+             * Reference End
+             * Format: date-time
+             */
+            reference_end: string;
+            /**
+             * Current Start
+             * Format: date-time
+             */
+            current_start: string;
+            /**
+             * Current End
+             * Format: date-time
+             */
+            current_end: string;
+            /** Value */
+            value: number;
+            /** P Value */
+            p_value: number | null;
+            /** Threshold */
+            threshold: number;
+            /** Alert */
+            alert: boolean;
+            /** Reference Count */
+            reference_count: number;
+            /** Current Count */
+            current_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DriftReportsReplace */
+        DriftReportsReplace: {
+            /**
+             * Analysis Run Id
+             * Format: uuid
+             */
+            analysis_run_id: string;
+            /** Reports */
+            reports: components["schemas"]["DriftReportCreate"][];
+        };
+        /** DriftSummary */
+        DriftSummary: {
+            /**
+             * Analysis Run Id
+             * Format: uuid
+             * @description A análise mais recente com relatório de drift
+             */
+            analysis_run_id: string;
+            /**
+             * Current Start
+             * Format: date-time
+             */
+            current_start: string;
+            /**
+             * Current End
+             * Format: date-time
+             */
+            current_end: string;
+            /** Alerts */
+            alerts: number;
+            /** Variables With Alert */
+            variables_with_alert: string[];
+        };
+        /**
+         * EvaluationCreate
+         * @description Contagens de uma analise em um escopo, com as definicoes de `event_metrics` do analytics.
+         */
+        EvaluationCreate: {
+            scope: components["schemas"]["EvaluationScope"];
+            /**
+             * Period Start
+             * Format: date-time
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+            /** Cells */
+            cells: number;
+            /**
+             * Cell Days
+             * @description Células vezes dias do período: o denominador dos alertas falsos por célula e dia
+             */
+            cell_days: number;
+            /**
+             * Events
+             * @description Eventos do gabarito, menos outage, que começam no período
+             */
+            events: number;
+            /**
+             * Events Detected
+             * @description Desses, os cruzados por algum alerta
+             */
+            events_detected: number;
+            /**
+             * Alerts
+             * @description Alertas do detector (sem a regra de outage) que começam no período
+             */
+            alerts: number;
+            /**
+             * False Alerts
+             * @description Alertas que não cruzam nenhum evento
+             */
+            false_alerts: number;
+            /**
+             * Outage Only Alerts
+             * @description Alertas que só cruzam outage: nem certos nem falsos
+             */
+            outage_only_alerts: number;
+            /** Median Delay Minutes */
+            median_delay_minutes: number | null;
+        };
+        /** EvaluationRead */
+        EvaluationRead: {
+            /**
+             * Precision
+             * @description Alertas certos sobre alertas, sem os que só cruzam outage
+             */
+            precision: number | null;
+            /**
+             * Recall
+             * @description Eventos detectados sobre eventos
+             */
+            recall: number | null;
+            /** F1 */
+            f1: number | null;
+            /** False Alerts Per Cell Day */
+            false_alerts_per_cell_day: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /**
+             * Analysis Run Id
+             * Format: uuid
+             */
+            analysis_run_id: string;
+            /**
+             * Simulation Run Id
+             * Format: uuid
+             */
+            simulation_run_id: string;
+            scope: components["schemas"]["EvaluationScope"];
+            /**
+             * Period Start
+             * Format: date-time
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+            /** Cells */
+            cells: number;
+            /** Cell Days */
+            cell_days: number;
+            /** Events */
+            events: number;
+            /** Events Detected */
+            events_detected: number;
+            /** Alerts */
+            alerts: number;
+            /** False Alerts */
+            false_alerts: number;
+            /** Outage Only Alerts */
+            outage_only_alerts: number;
+            /** Median Delay Minutes */
+            median_delay_minutes: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * EvaluationScope
+         * @enum {string}
+         */
+        EvaluationScope: "seen" | "unseen";
+        /** EvaluationsReplace */
+        EvaluationsReplace: {
+            /**
+             * Analysis Run Id
+             * Format: uuid
+             */
+            analysis_run_id: string;
+            /** Evaluations */
+            evaluations: components["schemas"]["EvaluationCreate"][];
+        };
         /** ExpectedRange */
         ExpectedRange: {
             /** Low */
@@ -1348,6 +1699,36 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** InferenceStatCreate */
+        InferenceStatCreate: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Gerado pelo detector; reenviar a mesma janela não duplica
+             */
+            id: string;
+            model_version: components["schemas"]["ModelVersionCreate"];
+            /**
+             * Window Start
+             * Format: date-time
+             */
+            window_start: string;
+            /**
+             * Window End
+             * Format: date-time
+             */
+            window_end: string;
+            /** Inferences */
+            inferences: number;
+            /** Measurements */
+            measurements: number;
+            /** Total Seconds */
+            total_seconds: number;
+            /** Max Seconds */
+            max_seconds: number;
+            /** P95 Seconds */
+            p95_seconds: number;
+        };
         /** IngestionRead */
         IngestionRead: {
             /**
@@ -1409,6 +1790,34 @@ export interface components {
              * @description Minutos simulados
              */
             duration_minutes: number;
+        };
+        /** LatencySummary */
+        LatencySummary: {
+            /** Windows */
+            windows: number;
+            /** Inferences */
+            inferences: number;
+            /** Measurements */
+            measurements: number;
+            /**
+             * Mean Seconds
+             * @description Por passo de avaliação
+             */
+            mean_seconds: number;
+            /** Mean Ms Per Measurement */
+            mean_ms_per_measurement: number | null;
+            /** Max Seconds */
+            max_seconds: number;
+            /**
+             * Worst P95 Seconds
+             * @description O maior p95 entre as janelas
+             */
+            worst_p95_seconds: number;
+            /**
+             * Last Window End
+             * Format: date-time
+             */
+            last_window_end: string;
         };
         /** MetricRead */
         MetricRead: {
@@ -1518,6 +1927,23 @@ export interface components {
             version: string;
             /** Artifact Sha256 */
             artifact_sha256: string;
+        };
+        /** ModelPerformance */
+        ModelPerformance: {
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /**
+             * Scopes
+             * @description Só os escopos com avaliação
+             */
+            scopes: {
+                [key: string]: components["schemas"]["ScopeSummary"];
+            };
+            latency: components["schemas"]["LatencySummary"] | null;
+            drift: components["schemas"]["DriftSummary"] | null;
         };
         /**
          * ModelStatus
@@ -1879,6 +2305,47 @@ export interface components {
          * @enum {string}
          */
         Role: "reader" | "operator";
+        /** ScopeSummary */
+        ScopeSummary: {
+            /**
+             * Precision
+             * @description Alertas certos sobre alertas, sem os que só cruzam outage
+             */
+            precision: number | null;
+            /**
+             * Recall
+             * @description Eventos detectados sobre eventos
+             */
+            recall: number | null;
+            /** F1 */
+            f1: number | null;
+            /** False Alerts Per Cell Day */
+            false_alerts_per_cell_day: number;
+            /** Analyses */
+            analyses: number;
+            /**
+             * Period Start
+             * Format: date-time
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date-time
+             */
+            period_end: string;
+            /** Cell Days */
+            cell_days: number;
+            /** Events */
+            events: number;
+            /** Events Detected */
+            events_detected: number;
+            /** Alerts */
+            alerts: number;
+            /** False Alerts */
+            false_alerts: number;
+            /** Outage Only Alerts */
+            outage_only_alerts: number;
+        };
         /** ScoreBin */
         ScoreBin: {
             /** Lower */
@@ -3875,6 +4342,222 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_evaluations_api_v1_model_evaluations_get: {
+        parameters: {
+            query?: {
+                model_version_id?: string | null;
+                analysis_run_id?: string | null;
+                scope?: components["schemas"]["EvaluationScope"] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_evaluations_api_v1_model_evaluations_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationsReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_inference_api_v1_inference_stats_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InferenceStatCreate"];
+            };
+        };
+        responses: {
+            /** @description Janela já gravada, igual */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Mesmo id, outro conteúdo */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    performance_api_v1_model_versions__model_id__performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPerformance"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_drift_reports_api_v1_drift_reports_get: {
+        parameters: {
+            query?: {
+                model_version_id?: string | null;
+                analysis_run_id?: string | null;
+                alert?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftReportRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_drift_reports_api_v1_drift_reports_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriftReportsReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftReportRead"][];
+                };
             };
             /** @description Validation Error */
             422: {

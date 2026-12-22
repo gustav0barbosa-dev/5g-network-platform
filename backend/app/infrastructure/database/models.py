@@ -7,6 +7,7 @@ from app.modules.incidents.models import Incident, IncidentAnomaly, IncidentEven
 from app.modules.ingestions.models import IngestionBatch, IngestionRejection
 from app.modules.live.models import SimulationSession
 from app.modules.metrics.models import NetworkMetric
+from app.modules.model_monitoring.models import DataDriftReport, ModelEvaluation, ModelInferenceStat
 from app.modules.references.models import SeasonalReference
 from app.modules.regions.models import Region
 from app.modules.simulations.models import SimulationEvent, SimulationRun
@@ -14,6 +15,7 @@ from app.modules.users.models import User
 
 __all__ = [
     "AnalysisRun",
+    "DataDriftReport",
     "Anomaly",
     "Base",
     "Cell",
@@ -23,6 +25,8 @@ __all__ = [
     "IncidentEvent",
     "IngestionBatch",
     "IngestionRejection",
+    "ModelEvaluation",
+    "ModelInferenceStat",
     "ModelVersion",
     "NetworkMetric",
     "Region",

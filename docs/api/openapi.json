@@ -2992,6 +2992,436 @@
           }
         }
       }
+    },
+    "/api/v1/model-evaluations": {
+      "put": {
+        "tags": [
+          "Modelos"
+        ],
+        "summary": "Substituir a avaliação de uma análise contra o gabarito (network_analytics monitor)",
+        "operationId": "replace_evaluations_api_v1_model_evaluations_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationsReplace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EvaluationRead"
+                  },
+                  "title": "Response Replace Evaluations Api V1 Model Evaluations Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Modelos"
+        ],
+        "summary": "Avaliações por análise e escopo, mais recentes primeiro",
+        "operationId": "list_evaluations_api_v1_model_evaluations_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model_version_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version Id"
+            }
+          },
+          {
+            "name": "analysis_run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Run Id"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EvaluationScope"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EvaluationRead"
+                  },
+                  "title": "Response List Evaluations Api V1 Model Evaluations Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inference-stats": {
+      "post": {
+        "tags": [
+          "Modelos"
+        ],
+        "summary": "Registrar a latência de inferência de uma janela do detector contínuo",
+        "operationId": "record_inference_api_v1_inference_stats_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceStatCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Record Inference Api V1 Inference Stats Post"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Janela já gravada, igual"
+          },
+          "409": {
+            "description": "Mesmo id, outro conteúdo"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/model-versions/{model_id}/performance": {
+      "get": {
+        "tags": [
+          "Modelos"
+        ],
+        "summary": "Desempenho da versão: avaliação por escopo, latência e o drift mais recente",
+        "operationId": "performance_api_v1_model_versions__model_id__performance_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPerformance"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drift-reports": {
+      "put": {
+        "tags": [
+          "Modelos"
+        ],
+        "summary": "Substituir o relatório de drift de uma análise (network_analytics monitor)",
+        "operationId": "replace_drift_reports_api_v1_drift_reports_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriftReportsReplace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DriftReportRead"
+                  },
+                  "title": "Response Replace Drift Reports Api V1 Drift Reports Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Modelos"
+        ],
+        "summary": "Relatórios de drift, mais recentes primeiro",
+        "operationId": "list_drift_reports_api_v1_drift_reports_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "model_version_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version Id"
+            }
+          },
+          {
+            "name": "analysis_run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Run Id"
+            }
+          },
+          {
+            "name": "alert",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Alert"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DriftReportRead"
+                  },
+                  "title": "Response List Drift Reports Api V1 Drift Reports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4060,6 +4490,566 @@
         ],
         "title": "Composition"
       },
+      "DriftKind": {
+        "type": "string",
+        "enum": [
+          "indicator",
+          "feature"
+        ],
+        "title": "DriftKind"
+      },
+      "DriftMetric": {
+        "type": "string",
+        "enum": [
+          "psi",
+          "ks"
+        ],
+        "title": "DriftMetric"
+      },
+      "DriftReportCreate": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DriftKind"
+          },
+          "variable": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "pattern": "^[a-z_]+$",
+            "title": "Variable"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/DriftMetric"
+          },
+          "reference_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reference Start"
+          },
+          "reference_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reference End"
+          },
+          "current_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Current Start"
+          },
+          "current_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Current End"
+          },
+          "value": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Value"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "threshold": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold"
+          },
+          "alert": {
+            "type": "boolean",
+            "title": "Alert"
+          },
+          "reference_count": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Reference Count"
+          },
+          "current_count": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Current Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "variable",
+          "metric",
+          "reference_start",
+          "reference_end",
+          "current_start",
+          "current_end",
+          "value",
+          "p_value",
+          "threshold",
+          "alert",
+          "reference_count",
+          "current_count"
+        ],
+        "title": "DriftReportCreate"
+      },
+      "DriftReportRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Model Version Id"
+          },
+          "analysis_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Analysis Run Id"
+          },
+          "simulation_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Simulation Run Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DriftKind"
+          },
+          "variable": {
+            "type": "string",
+            "title": "Variable"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/DriftMetric"
+          },
+          "reference_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reference Start"
+          },
+          "reference_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reference End"
+          },
+          "current_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Current Start"
+          },
+          "current_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Current End"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "alert": {
+            "type": "boolean",
+            "title": "Alert"
+          },
+          "reference_count": {
+            "type": "integer",
+            "title": "Reference Count"
+          },
+          "current_count": {
+            "type": "integer",
+            "title": "Current Count"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "model_version_id",
+          "analysis_run_id",
+          "simulation_run_id",
+          "kind",
+          "variable",
+          "metric",
+          "reference_start",
+          "reference_end",
+          "current_start",
+          "current_end",
+          "value",
+          "p_value",
+          "threshold",
+          "alert",
+          "reference_count",
+          "current_count",
+          "created_at"
+        ],
+        "title": "DriftReportRead"
+      },
+      "DriftReportsReplace": {
+        "properties": {
+          "analysis_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Analysis Run Id"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/DriftReportCreate"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Reports"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "analysis_run_id",
+          "reports"
+        ],
+        "title": "DriftReportsReplace"
+      },
+      "DriftSummary": {
+        "properties": {
+          "analysis_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Analysis Run Id",
+            "description": "A análise mais recente com relatório de drift"
+          },
+          "current_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Current Start"
+          },
+          "current_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Current End"
+          },
+          "alerts": {
+            "type": "integer",
+            "title": "Alerts"
+          },
+          "variables_with_alert": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Variables With Alert"
+          }
+        },
+        "type": "object",
+        "required": [
+          "analysis_run_id",
+          "current_start",
+          "current_end",
+          "alerts",
+          "variables_with_alert"
+        ],
+        "title": "DriftSummary"
+      },
+      "EvaluationCreate": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/EvaluationScope"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period End"
+          },
+          "cells": {
+            "type": "integer",
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Cells"
+          },
+          "cell_days": {
+            "type": "number",
+            "maximum": 100000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Cell Days",
+            "description": "Células vezes dias do período: o denominador dos alertas falsos por célula e dia"
+          },
+          "events": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Events",
+            "description": "Eventos do gabarito, menos outage, que começam no período"
+          },
+          "events_detected": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Events Detected",
+            "description": "Desses, os cruzados por algum alerta"
+          },
+          "alerts": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Alerts",
+            "description": "Alertas do detector (sem a regra de outage) que começam no período"
+          },
+          "false_alerts": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "False Alerts",
+            "description": "Alertas que não cruzam nenhum evento"
+          },
+          "outage_only_alerts": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Outage Only Alerts",
+            "description": "Alertas que só cruzam outage: nem certos nem falsos"
+          },
+          "median_delay_minutes": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Delay Minutes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope",
+          "period_start",
+          "period_end",
+          "cells",
+          "cell_days",
+          "events",
+          "events_detected",
+          "alerts",
+          "false_alerts",
+          "outage_only_alerts",
+          "median_delay_minutes"
+        ],
+        "title": "EvaluationCreate",
+        "description": "Contagens de uma analise em um escopo, com as definicoes de `event_metrics` do analytics."
+      },
+      "EvaluationRead": {
+        "properties": {
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision",
+            "description": "Alertas certos sobre alertas, sem os que só cruzam outage"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall",
+            "description": "Eventos detectados sobre eventos"
+          },
+          "f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F1"
+          },
+          "false_alerts_per_cell_day": {
+            "type": "number",
+            "title": "False Alerts Per Cell Day"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Model Version Id"
+          },
+          "analysis_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Analysis Run Id"
+          },
+          "simulation_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Simulation Run Id"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/EvaluationScope"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period End"
+          },
+          "cells": {
+            "type": "integer",
+            "title": "Cells"
+          },
+          "cell_days": {
+            "type": "number",
+            "title": "Cell Days"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events"
+          },
+          "events_detected": {
+            "type": "integer",
+            "title": "Events Detected"
+          },
+          "alerts": {
+            "type": "integer",
+            "title": "Alerts"
+          },
+          "false_alerts": {
+            "type": "integer",
+            "title": "False Alerts"
+          },
+          "outage_only_alerts": {
+            "type": "integer",
+            "title": "Outage Only Alerts"
+          },
+          "median_delay_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Delay Minutes"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "precision",
+          "recall",
+          "f1",
+          "false_alerts_per_cell_day",
+          "id",
+          "model_version_id",
+          "analysis_run_id",
+          "simulation_run_id",
+          "scope",
+          "period_start",
+          "period_end",
+          "cells",
+          "cell_days",
+          "events",
+          "events_detected",
+          "alerts",
+          "false_alerts",
+          "outage_only_alerts",
+          "median_delay_minutes",
+          "created_at"
+        ],
+        "title": "EvaluationRead"
+      },
+      "EvaluationScope": {
+        "type": "string",
+        "enum": [
+          "seen",
+          "unseen"
+        ],
+        "title": "EvaluationScope"
+      },
+      "EvaluationsReplace": {
+        "properties": {
+          "analysis_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Analysis Run Id"
+          },
+          "evaluations": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationCreate"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Evaluations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "analysis_run_id",
+          "evaluations"
+        ],
+        "title": "EvaluationsReplace"
+      },
       "ExpectedRange": {
         "properties": {
           "low": {
@@ -4448,6 +5438,73 @@
         ],
         "title": "IncidentStatusUpdate"
       },
+      "InferenceStatCreate": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Gerado pelo detector; reenviar a mesma janela não duplica"
+          },
+          "model_version": {
+            "$ref": "#/components/schemas/ModelVersionCreate"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window End"
+          },
+          "inferences": {
+            "type": "integer",
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Inferences"
+          },
+          "measurements": {
+            "type": "integer",
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Measurements"
+          },
+          "total_seconds": {
+            "type": "number",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Total Seconds"
+          },
+          "max_seconds": {
+            "type": "number",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Max Seconds"
+          },
+          "p95_seconds": {
+            "type": "number",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "P95 Seconds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "model_version",
+          "window_start",
+          "window_end",
+          "inferences",
+          "measurements",
+          "total_seconds",
+          "max_seconds",
+          "p95_seconds"
+        ],
+        "title": "InferenceStatCreate"
+      },
       "IngestionRead": {
         "properties": {
           "id": {
@@ -4574,6 +5631,64 @@
         ],
         "title": "InjectionCreate",
         "description": "Degradacao a partir da proxima medicao."
+      },
+      "LatencySummary": {
+        "properties": {
+          "windows": {
+            "type": "integer",
+            "title": "Windows"
+          },
+          "inferences": {
+            "type": "integer",
+            "title": "Inferences"
+          },
+          "measurements": {
+            "type": "integer",
+            "title": "Measurements"
+          },
+          "mean_seconds": {
+            "type": "number",
+            "title": "Mean Seconds",
+            "description": "Por passo de avaliação"
+          },
+          "mean_ms_per_measurement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Ms Per Measurement"
+          },
+          "max_seconds": {
+            "type": "number",
+            "title": "Max Seconds"
+          },
+          "worst_p95_seconds": {
+            "type": "number",
+            "title": "Worst P95 Seconds",
+            "description": "O maior p95 entre as janelas"
+          },
+          "last_window_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Window End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "windows",
+          "inferences",
+          "measurements",
+          "mean_seconds",
+          "mean_ms_per_measurement",
+          "max_seconds",
+          "worst_p95_seconds",
+          "last_window_end"
+        ],
+        "title": "LatencySummary"
       },
       "MetricRead": {
         "properties": {
@@ -4886,6 +6001,54 @@
           "artifact_sha256"
         ],
         "title": "ModelHistoryEntry"
+      },
+      "ModelPerformance": {
+        "properties": {
+          "model_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Model Version Id"
+          },
+          "scopes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScopeSummary"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/EvaluationScope"
+            },
+            "type": "object",
+            "title": "Scopes",
+            "description": "Só os escopos com avaliação"
+          },
+          "latency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatencySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DriftSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_version_id",
+          "scopes",
+          "latency",
+          "drift"
+        ],
+        "title": "ModelPerformance"
       },
       "ModelStatus": {
         "type": "string",
@@ -5816,6 +6979,104 @@
           "operator"
         ],
         "title": "Role"
+      },
+      "ScopeSummary": {
+        "properties": {
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision",
+            "description": "Alertas certos sobre alertas, sem os que só cruzam outage"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall",
+            "description": "Eventos detectados sobre eventos"
+          },
+          "f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F1"
+          },
+          "false_alerts_per_cell_day": {
+            "type": "number",
+            "title": "False Alerts Per Cell Day"
+          },
+          "analyses": {
+            "type": "integer",
+            "title": "Analyses"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period End"
+          },
+          "cell_days": {
+            "type": "number",
+            "title": "Cell Days"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events"
+          },
+          "events_detected": {
+            "type": "integer",
+            "title": "Events Detected"
+          },
+          "alerts": {
+            "type": "integer",
+            "title": "Alerts"
+          },
+          "false_alerts": {
+            "type": "integer",
+            "title": "False Alerts"
+          },
+          "outage_only_alerts": {
+            "type": "integer",
+            "title": "Outage Only Alerts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "precision",
+          "recall",
+          "f1",
+          "false_alerts_per_cell_day",
+          "analyses",
+          "period_start",
+          "period_end",
+          "cell_days",
+          "events",
+          "events_detected",
+          "alerts",
+          "false_alerts",
+          "outage_only_alerts"
+        ],
+        "title": "ScopeSummary"
       },
       "ScoreBin": {
         "properties": {
