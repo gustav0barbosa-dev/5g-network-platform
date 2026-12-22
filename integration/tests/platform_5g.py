@@ -83,7 +83,8 @@ class Service:
 
 
 class Platform:
-    def __init__(self, folder: Path, artifact: Path | None = None) -> None:
+    def __init__(self, folder: Path, artifact: Path | None = None, artifacts: Path | None = None) -> None:
+        """artifacts: pasta onde o detector procura a versao ativa, consultada a cada segundo."""
         folder.mkdir(parents=True, exist_ok=True)
         suffix = uuid.uuid4().hex[:8]
         self.folder = folder
@@ -124,6 +125,7 @@ class Platform:
             *("--metrics-topic", self.metrics),
             *("--results-topic", self.results),
             *("--group", f"{self.group}-detector"),
+            *(("--artifacts", str(artifacts), "--model-check-seconds", "1") if artifacts else ()),
         )
         self.workers = [self.metrics_consumer, self.analysis_consumer, self.detector]
 
