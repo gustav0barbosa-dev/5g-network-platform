@@ -77,7 +77,7 @@ def test_registration_links_dataset_validation_and_policy(trained):  # noqa: F81
     assert validation["detector"]["name"] == operational.detector.selected.name
     assert 0 <= validation["detector"]["f1"] <= 1
     assert validation["classifier"]["macro_f1"].keys() == {"confirmation", "final"}
-    assert len(validation["period"]) == 2
+    assert validation["periods"]["train"][1] == validation["periods"]["validation"][0]
     json.dumps(document, allow_nan=False)  # o backend recusa NaN
 
 
@@ -232,3 +232,49 @@ def test_active_model_with_the_api_down_keeps_the_current(two_artifacts, caplog)
         ActiveModel(router, Artifacts(first, [root]), down, 30).check()
     assert router.operational is first and "não consultada" in caplog.text
     ActiveModel(router, Artifacts(first, [root]), down, 0).check()  # desligado: nem tenta
+
+
+def test_inference_latency_is_measured_per_artifact_and_sent_in_windows(network, two_artifacts, caplog):  # noqa: F811
+    _, metrics, _ = network
+    _, first, second = two_artifacts
+    before, after = run_ids(metrics, 2)
+    manifests = {item.simulation_run_id: item for item in (before, after)}
+    router = Router(first, TOLERANCE, manifests.get, artifacts=Artifacts(first, [two_artifacts[0]]))
+    router.partitions = set(range(PARTITIONS))
+    items = events(metrics)
+    for partition, item in items[:400]:
+        router._run(before.simulation_run_id).add(partition, item)
+    router.use(second)
+    for partition, item in items[:400]:
+        router._run(after.simulation_run_id).add(partition, item)
+    router.advance(caught_up=True)
+    assert {operational.sha256 for operational, _, _ in router.timings} == {first.sha256, second.sha256}
+    assert all(seconds >= 0 and measurements > 0 for _, seconds, measurements in router.timings)
+
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(201 if len(sent) == 1 else 503, json={})
+
+    with httpx.Client(base_url=API, transport=httpx.MockTransport(handler)) as client:
+        stats = live.InferenceStats(client, seconds=3600)
+        stats.add(router.timings)
+        stats.flush()
+        assert sent == []  # a janela ainda nao fechou
+        with caplog.at_level(logging.WARNING, logger="network_analytics.live"):
+            stats.flush(force=True)
+        assert "não enviada" in caplog.text  # a segunda falhou; o detector segue
+        stats.flush(force=True)
+    assert len(sent) == 2
+    by_sha = {document["model_version"]["artifact_sha256"]: document for document in sent}
+    assert set(by_sha) == {first.sha256, second.sha256}
+    for operational in (first, second):
+        document = by_sha[operational.sha256]
+        mine = [(s, m) for o, s, m in router.timings if o.sha256 == operational.sha256]
+        assert document["model_version"] == model_version(operational)
+        assert document["inferences"] == len(mine)
+        assert document["measurements"] == sum(m for _, m in mine)
+        assert document["max_seconds"] >= document["p95_seconds"] > 0
+        assert document["total_seconds"] == pytest.approx(sum(s for s, _ in mine))
+        assert document["window_start"] < document["window_end"]

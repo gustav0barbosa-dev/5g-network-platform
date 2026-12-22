@@ -12,14 +12,15 @@ comecou. O processo consulta a versao ativa na API e, quando ela muda, passa a u
 sem reiniciar. O artefato precisa estar nas pastas do detector: a API guarda o registro, nunca o arquivo.
 """
 
-import hashlib
 import json
 import logging
 import os
 import threading
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,11 +28,11 @@ import httpx
 import numpy as np
 from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, KafkaException, Producer, TopicPartition
 
-from network_analytics.artifact import METADATA
+from network_analytics.catalog import Artifacts
 from network_analytics.dataset import Manifest, _parse_instant
 from network_analytics.errors import AnalyticsError
-from network_analytics.operational import MODEL_NAME, Operational, load_operational, reference_document
-from network_analytics.publisher import active_model, publish_reference
+from network_analytics.operational import Operational, model_version, reference_document
+from network_analytics.publisher import active_model, publish_inference, publish_reference
 from network_analytics.streaming import RunDetector, check_supported, parse_event
 
 logger = logging.getLogger("network_analytics.stream")
@@ -47,6 +48,7 @@ STALL_SECONDS = 30
 # Por quanto tempo uma simulacao desconhecida e ignorada antes de consultar a API de novo.
 UNKNOWN_SECONDS = 30
 DELIVERY_SECONDS = 60
+INFERENCE_SECONDS = 60  # janela da latencia de inferencia enviada a API
 
 
 @dataclass(frozen=True)
@@ -103,48 +105,6 @@ def manifest_from(simulation: dict[str, Any]) -> Manifest:
         ) from exc
 
 
-class Artifacts:
-    """Os artefatos operacionais que o detector pode abrir, pelo SHA-256 do metadata.json de cada um.
-
-    Procura em cada pasta dada e nas subpastas dela. Uma pasta copiada com o processo rodando e encontrada na
-    proxima procura. Os artefatos abertos ficam na memoria: uma simulacao em andamento pode precisar do dela.
-    """
-
-    def __init__(self, initial: Operational, folders: Sequence[Path] = ()) -> None:
-        self._loaded = {initial.sha256: initial}
-        self._folders = list(folders)
-        self._paths: dict[str, Path] = {}
-
-    def __call__(self, sha256: str) -> Operational | None:
-        """None se nenhuma pasta tem o artefato. AnalyticsError se ele existe e nao abre."""
-        if operational := self._loaded.get(sha256):
-            return operational
-        path = self._paths.get(sha256) or self._scan().get(sha256)
-        if path is None:
-            return None
-        operational = load_operational(path)
-        if operational.sha256 != sha256:  # trocado entre a procura e a abertura
-            self._paths.pop(sha256, None)
-            return None
-        self._loaded[sha256] = operational
-        return operational
-
-    def _scan(self) -> dict[str, Path]:
-        for root in self._folders:
-            folders = (
-                [root, *sorted(item for item in root.iterdir() if item.is_dir())] if root.is_dir() else []
-            )
-            for folder in folders:
-                try:
-                    content = (folder / METADATA).read_bytes()
-                    if json.loads(content).get("name") != MODEL_NAME:
-                        continue  # artefato so de deteccao, ou outro arquivo
-                except (OSError, ValueError, AttributeError):
-                    continue
-                self._paths[hashlib.sha256(content).hexdigest()] = folder
-        return self._paths
-
-
 class Router:
     """Separa as mensagens por simulacao e junta os passos que cada uma produz."""
 
@@ -167,6 +127,7 @@ class Router:
         self.closed: dict[str, dict[str, int]] = {}
         self.invalid = 0
         self._unknown: dict[str, float] = {}  # simulacao: quando consultar de novo
+        self.timings: list[tuple[Operational, float, int]] = []  # passos avaliados, para a latencia
         self._behind_since: dict[str, float] = {}
 
     def add(self, partition: int, offset: int, value: bytes | None, headers: dict[str, bytes]) -> None:
@@ -219,6 +180,8 @@ class Router:
             finished = run.finished(self.partitions)
             stalled = self._stalled(run_id, run, caught_up)
             entries = run.finish() if finished else run.advance(run.frontier(stalled=stalled))
+            self.timings += [(run.operational, *timing) for timing in run.timings]
+            run.timings.clear()
             messages += [
                 (run.analysis_id, {"type": "anomaly", "analysis": {**run.header, "anomalies": [entry]}})
                 for entry in entries
@@ -342,6 +305,47 @@ class ActiveModel:
         )
 
 
+class InferenceStats:
+    """Latencia de inferencia por artefato, enviada a API em janelas de `seconds` (POST /inference-stats).
+
+    Uma janela que a API nao recebe e perdida, com um aviso: a deteccao nao para por causa dela.
+    """
+
+    def __init__(self, client: httpx.Client, seconds: float = INFERENCE_SECONDS) -> None:
+        self._client, self._seconds = client, seconds
+        self._start, self._opened = datetime.now(UTC), time.monotonic()
+        self._items: dict[str, tuple[Operational, list[float], list[int]]] = {}
+
+    def add(self, timings: list[tuple[Operational, float, int]]) -> None:
+        for operational, seconds, measurements in timings:
+            _, durations, counts = self._items.setdefault(operational.sha256, (operational, [], []))
+            durations.append(seconds)
+            counts.append(measurements)
+
+    def flush(self, *, force: bool = False) -> None:
+        if not force and time.monotonic() - self._opened < self._seconds:
+            return
+        end = datetime.now(UTC)
+        for operational, durations, counts in self._items.values():
+            document = {
+                "id": str(uuid.uuid4()),
+                "model_version": model_version(operational),
+                "window_start": self._start.isoformat(),
+                "window_end": max(end, self._start + timedelta(microseconds=1)).isoformat(),
+                "inferences": len(durations),
+                "measurements": int(sum(counts)),
+                "total_seconds": float(sum(durations)),
+                "max_seconds": float(max(durations)),
+                "p95_seconds": float(np.percentile(durations, 95)),
+            }
+            try:
+                publish_inference(document, self._client)
+            except AnalyticsError as exc:
+                logger.warning("Latência de inferência não enviada: %s", exc)
+        self._items.clear()
+        self._start, self._opened = end, time.monotonic()
+
+
 def run_stream(
     operational: Operational,
     client: httpx.Client,
@@ -369,6 +373,7 @@ def run_stream(
     resumed = router.load(path)
     model = ActiveModel(router, artifacts, client, options.model_seconds)
     model.check()
+    stats = InferenceStats(client)
     consumer = Consumer(
         {
             "bootstrap.servers": options.servers,
@@ -397,15 +402,24 @@ def run_stream(
             ]
         )
         logger.info("Consumindo %s %s", options.metrics_topic, "do estado salvo" if resumed else "do início")
-        _loop(router, consumer, producer, options, path, stopping, model)
+        _loop(router, consumer, producer, options, path, stopping, model, stats)
     except KafkaException as exc:
         raise AnalyticsError(f"Falha no Kafka: {exc.args[0].str()}") from exc
     finally:
+        stats.add(router.timings)
+        stats.flush(force=True)
         consumer.close()
 
 
 def _loop(
-    router: Router, consumer, producer, options: Options, path: Path, stopping, model: ActiveModel
+    router: Router,
+    consumer,
+    producer,
+    options: Options,
+    path: Path,
+    stopping,
+    model: ActiveModel,
+    stats: InferenceStats,
 ) -> None:
     at_end: set[int] = set()
     saved = reported = time.monotonic()
@@ -432,6 +446,9 @@ def _loop(
                 # Parar durante uma consulta a API pode ter pulado um evento: vale o estado anterior.
                 return
         _send(producer, options.results_topic, router.advance(caught_up=at_end >= router.partitions))
+        stats.add(router.timings)
+        router.timings.clear()
+        stats.flush()
         model.check()
         now = time.monotonic()
         if dirty and now - saved >= SAVE_SECONDS:

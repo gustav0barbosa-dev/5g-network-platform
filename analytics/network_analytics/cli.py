@@ -28,6 +28,7 @@ from network_analytics.operational import (
     risk_check,
     train_classifier,
     write_analysis,
+    write_drift_reference,
 )
 from network_analytics.publisher import (
     load_analysis,
@@ -131,6 +132,32 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--note", help="motivo da promoção, gravado no histórico")
     command.add_argument("--timeout", type=float, default=60, help="segundos (padrão: %(default)s)")
     command.set_defaults(run=_register)
+
+    command = commands.add_parser(
+        "drift-reference",
+        help="grava ao lado do artefato a distribuição do treino, usada no relatório de drift",
+    )
+    command.add_argument("--artifact", type=Path, required=True, help="pasta gerada por train-classifier")
+    command.add_argument("--dataset", type=Path, required=True, help="o dataset do treino do artefato")
+    command.set_defaults(run=_drift_reference)
+
+    command = commands.add_parser(
+        "monitor", help="avalia as análises concluídas contra o gabarito e mede o drift; roda até ser parado"
+    )
+    command.add_argument("--api-url", required=True, help="ex.: http://127.0.0.1:8001/api/v1")
+    command.add_argument(
+        "--artifacts",
+        type=Path,
+        action="append",
+        default=[],
+        help="pasta com artefatos (ela e as subpastas), para o drift; pode repetir",
+    )
+    command.add_argument(
+        "--interval", type=float, default=60, help="segundos entre rodadas (padrão: %(default)s)"
+    )
+    command.add_argument("--once", action="store_true", help="uma rodada só")
+    command.add_argument("--timeout", type=float, default=60, help="da API, segundos (padrão: %(default)s)")
+    command.set_defaults(run=_monitor)
 
     command = commands.add_parser("stream", help="detecção contínua a partir do Kafka; roda até ser parado")
     command.add_argument(
@@ -338,6 +365,34 @@ def _register(options: argparse.Namespace) -> None:
             promoted = promote_model(model_id, options.note, client)
             replaced = promoted["events"][-1]["details"].get("replaced")
             print(f"Promovida a ativa{f', no lugar de {replaced}' if replaced else ''}")
+
+
+def _drift_reference(options: argparse.Namespace) -> None:
+    from network_analytics.drift import check_dataset
+
+    operational = load_operational(options.artifact)
+    check_dataset(options.dataset, operational.metadata["training"])
+    content = write_drift_reference(options.artifact, operational.detector, options.dataset)
+    start, end = content["period"]
+    print(
+        f"Referência de drift de {len(content['variables'])} variáveis, de {start} a {end}, "
+        f"em {options.artifact}"
+    )
+
+
+def _monitor(options: argparse.Namespace) -> None:
+    from network_analytics.catalog import Artifacts
+    from network_analytics.monitor import Monitor
+
+    if options.interval <= 0:
+        raise AnalyticsError("--interval precisa ser positivo")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    stopping = threading.Event()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stopping.set())
+    with _client(options) as client:
+        Monitor(client, Artifacts(None, options.artifacts)).run(options.interval, stopping, once=options.once)
 
 
 def _stream(options: argparse.Namespace) -> None:

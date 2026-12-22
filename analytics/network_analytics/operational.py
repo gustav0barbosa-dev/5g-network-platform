@@ -41,6 +41,7 @@ from network_analytics.dataset import (
     load_metrics,
     read_manifest,
 )
+from network_analytics.drift import write_reference
 from network_analytics.errors import AnalyticsError
 from network_analytics.explain import detection_factors, outage_summary, rule_factors, shap_factors, summary
 from network_analytics.risk import POLICY, assess
@@ -74,7 +75,17 @@ def train_classifier(detector_folder: Path, dataset: Path, output: Path, grid=No
     data = development_examples(detector, dataset, shares)
     selection = train_approaches(data["train"], data["validation"], **({"grid": grid} if grid else {}))
     _save(output, detector_folder, detector, selection, data, dataset)
+    write_drift_reference(output, detector, dataset)
     return json.loads((output / METADATA).read_text(encoding="utf-8"))
+
+
+def write_drift_reference(output: Path, detector: Artifact, dataset: Path) -> dict:
+    """A distribuicao do periodo de treino, para o relatorio de drift. Fora do metadata.json: nao muda o
+    SHA-256 do artefato e pode ser gerada depois, com o comando drift-reference."""
+    metrics = load_metrics(dataset)
+    limits = detector.shares.range(metrics.manifest, "train")
+    hashes = file_hashes(dataset, metrics.manifest)
+    return write_reference(output, metrics, detector.reference, limits, hashes)
 
 
 def _save(
@@ -303,7 +314,8 @@ def registration_document(operational: Operational) -> dict:
         "training_dataset_sha256": dataset_sha256(training["sha256"]),
         "training_simulation_run_id": training["simulation_run_id"],
         "validation": {
-            "period": detector["periods"]["validation"],
+            # O treino e a validacao: o que o modelo ja viu da simulacao do treino.
+            "periods": {split: detector["periods"][split] for split in ("train", "validation")},
             "detector": {"name": selected}
             | {k: _plain(metrics[k]) for k in DETECTOR_METRICS if k in metrics},
             "classifier": {"name": operational.selected, "macro_f1": approach["validation_macro_f1"]},

@@ -46,6 +46,11 @@ def promote_model(model_id: str, note: str | None, client: httpx.Client) -> dict
     return _request(client, "POST", f"/model-versions/{model_id}/promote", body).json()
 
 
+def publish_inference(document: dict[str, Any], client: httpx.Client) -> int:
+    """Uma janela de latencia de inferencia do detector. O id e da janela: reenviar nao duplica."""
+    return _send(client, "POST", "/inference-stats", document)
+
+
 def active_model(client: httpx.Client) -> dict[str, Any] | None:
     """A versao ativa, ou None se nenhuma foi promovida."""
     response = _request(client, "GET", "/model-versions/active", None, missing_ok=True)
@@ -56,12 +61,38 @@ def _send(client: httpx.Client, method: str, path: str, document: dict[str, Any]
     return _request(client, method, path, document).status_code
 
 
+def get_json(client: httpx.Client, path: str, *, missing_ok: bool = False, **params: Any) -> Any:
+    """Com missing_ok, None em vez de erro quando a API responde 404."""
+    response = _request(client, "GET", path, None, params=params, missing_ok=missing_ok)
+    return None if response.status_code == 404 else response.json()
+
+
+def put_json(client: httpx.Client, path: str, document: Any) -> Any:
+    return _request(client, "PUT", path, document).json()
+
+
+def pages(client: httpx.Client, path: str, size: int = 500, **params: Any) -> list[Any]:
+    """Todas as paginas de uma listagem com limit e offset."""
+    items: list[Any] = []
+    while True:
+        page = get_json(client, path, **params, limit=size, offset=len(items))
+        items += page
+        if len(page) < size:
+            return items
+
+
 def _request(
-    client: httpx.Client, method: str, path: str, document: dict[str, Any] | None, *, missing_ok: bool = False
+    client: httpx.Client,
+    method: str,
+    path: str,
+    document: Any,
+    *,
+    missing_ok: bool = False,
+    params: dict[str, Any] | None = None,
 ) -> httpx.Response:
     where = f"{method} {path}"
     try:
-        response = client.request(method, path, json=document)
+        response = client.request(method, path, json=document, params=params)
     except httpx.TimeoutException as exc:
         raise AnalyticsError(
             f"A API não respondeu a tempo em {where}. Rode de novo: o reenvio não duplica nada, "
