@@ -18,7 +18,8 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Detecção de anomalias em datasets do simulador, com avaliação e alertas explicados | Disponível (linha de comando) |
 | Classificação dos alertas, risco operacional, explicações e incidentes (API) | Disponível |
 | Streaming com Kafka: transmissão, gravação, detecção contínua e incidentes | Disponível |
-| Dashboard | Planejado; existe apenas a base do frontend |
+| Dashboard: visão geral, monitoramento, anomalias, risco e incidentes, com simulação ao vivo e login | Disponível |
+| Versões do modelo, avaliação contínua, drift e observabilidade (logs, métricas, painéis) | Disponível |
 
 ## Como executar
 
@@ -28,22 +29,37 @@ Requisitos: Docker. Para desenvolver, também Python 3.12 e Node 22.
 docker compose up -d --build
 ```
 
+- Dashboard: http://localhost:3000 (usuário `operador`, senha `operador-demo`; só para uso local)
 - API e documentação interativa: http://localhost:8000/docs
 - Situação do serviço: http://localhost:8000/health/ready
+- Painéis da plataforma e do modelo (com `--profile monitoring`): http://localhost:3002
 
-As migrações do banco são aplicadas na inicialização. Para o frontend, em outro terminal:
+As migrações do banco são aplicadas na inicialização. A detecção ao vivo precisa também de um modelo treinado:
+o **[guia da demonstração](docs/runbooks/DEMO.md)** vai do banco vazio ao incidente tratado.
 
-```
-cd frontend
-npm install
-npm run dev
-```
-
-Portas ocupadas? Copie `.env.example` para `.env` e mude `POSTGRES_PORT`, `BACKEND_PORT` e `KAFKA_PORT` (por
-exemplo, 5433, 8001 e 29093). Nesse caso, quem roda fora do Docker também precisa saber a porta: `backend/.env` e `frontend/.env`, como
+Portas ocupadas? Copie `.env.example` para `.env` e mude `POSTGRES_PORT`, `BACKEND_PORT`, `KAFKA_PORT` e
+`FRONTEND_PORT` (por exemplo, 5433, 8001, 29093 e 3001). Nesse caso, quem roda fora do Docker também precisa saber a porta: `backend/.env` e `frontend/.env`, como
 explicado em [Portas diferentes](backend/README.md#portas-diferentes).
 
-Desenvolvimento e testes do backend: [`backend/README.md`](backend/README.md).
+Desenvolvimento e testes: [`backend/README.md`](backend/README.md) e [`frontend/README.md`](frontend/README.md).
+
+## Telas
+
+| | |
+|---|---|
+| ![Visão geral, com incidentes ativos, risco médio, regiões e fila](docs/images/visao-geral.png) **Visão geral** | ![Monitoramento, com a simulação ao vivo e os indicadores de uma célula](docs/images/monitoramento.png) **Monitoramento** |
+| ![Lista de anomalias com tipo, duração e risco](docs/images/anomalias.png) **Anomalias** | ![Detalhe da anomalia, com indicadores, composição do risco e explicação](docs/images/anomalia.png) **Detalhe da anomalia** |
+| ![Distribuição, composição e maiores riscos](docs/images/risco.png) **Risco** | ![Incidente com histórico, nota do operador e ações](docs/images/incidente.png) **Incidente** |
+| ![Fila de incidentes filtrada por status](docs/images/incidentes.png) **Fila de incidentes** | |
+
+## Acesso à API
+
+Toda rota, exceto login e `/health`, exige um token. O papel `reader` só consulta; `operator` também altera. Os
+comandos do simulador e do analytics leem o usuário do ambiente. No PowerShell, para os exemplos abaixo:
+
+```powershell
+$env:API_USER = 'servico'; $env:API_PASSWORD = 'servico-demo'
+```
 
 ## Importar métricas
 
@@ -53,11 +69,13 @@ rejeição. No PowerShell, na raiz do projeto (ajuste a porta se necessário):
 
 ```powershell
 $api = 'http://127.0.0.1:8000/api/v1'
-$region = Invoke-RestMethod "$api/regions" -Method Post -ContentType 'application/json' -Body (@{ name = 'Centro'; state = 'SP' } | ConvertTo-Json)
-$cell = Invoke-RestMethod "$api/cells" -Method Post -ContentType 'application/json' -Body (@{ cell_code = 'CELL-001'; region_id = $region.id; technology = '5G'; status = 'ONLINE'; latitude = -23.55; longitude = -46.63 } | ConvertTo-Json)
+$login = Invoke-RestMethod "$api/auth/login" -Method Post -Body @{ username = $env:API_USER; password = $env:API_PASSWORD }
+$auth = @{ Authorization = "Bearer $($login.access_token)" }
+$region = Invoke-RestMethod "$api/regions" -Headers $auth -Method Post -ContentType 'application/json' -Body (@{ name = 'Centro'; state = 'SP' } | ConvertTo-Json)
+$cell = Invoke-RestMethod "$api/cells" -Headers $auth -Method Post -ContentType 'application/json' -Body (@{ cell_code = 'CELL-001'; region_id = $region.id; technology = '5G'; status = 'ONLINE'; latitude = -23.55; longitude = -46.63 } | ConvertTo-Json)
 
-curl.exe -F "file=@docs/data-dictionary/example-metrics.csv" "$api/ingestions"
-Invoke-RestMethod "$api/metrics?cell_id=$($cell.id)"
+curl.exe -H "Authorization: $($auth.Authorization)" -F "file=@docs/data-dictionary/example-metrics.csv" "$api/ingestions"
+Invoke-RestMethod "$api/metrics?cell_id=$($cell.id)" -Headers $auth
 ```
 
 A primeira importação aceita 4 linhas e rejeita 3. Repetir o comando não duplica nada: 4 duplicadas e 3 rejeitadas.
@@ -112,7 +130,8 @@ cd simulator
 python -m network_simulator stream output/development --api-url http://127.0.0.1:8000/api/v1 --create-cells --speed 60x --hours 12 --scenario scenarios/backhaul.yaml --output output/ao-vivo
 ```
 
-A rede começa normal, e uma degradação de backhaul surge 8 minutos depois. Garantias, medidas e limitações:
+A rede começa normal, e uma degradação de backhaul surge 8 minutos depois. Pela interface, a degradação é escolhida
+com a simulação em andamento ([guia](docs/runbooks/DEMO.md)). Garantias, medidas e limitações:
 [`STREAMING.md`](docs/architecture/STREAMING.md).
 
 ## Estrutura
@@ -122,7 +141,7 @@ A rede começa normal, e uma degradação de backhaul surge 8 minutos depois. Ga
 | `backend/` | API em FastAPI, SQLAlchemy e Alembic |
 | `simulator/` | Gerador de datasets 5G sintéticos |
 | `analytics/` | Detecção de anomalias: features, detectores, avaliação |
-| `frontend/` | React, TypeScript e Vite |
+| `frontend/` | Dashboard em React, TypeScript e Vite |
 | `integration/` | Testes do conjunto, com Kafka e PostgreSQL reais |
 | `infra/` | Configuração dos serviços de apoio |
 | `docs/` | Arquitetura, dicionário de dados e relatórios de ML |
@@ -131,8 +150,11 @@ A rede começa normal, e uma degradação de backhaul surge 8 minutos depois. Ga
 
 ## Documentação
 
+- [Guia da demonstração](docs/runbooks/DEMO.md)
 - [Arquitetura e decisões técnicas](docs/architecture/SYSTEM_ARCHITECTURE.md)
 - [Streaming: garantias, marca d'água e limitações](docs/architecture/STREAMING.md)
+- [Operação: saúde, logs, métricas e painéis](docs/runbooks/OPERATIONS.md)
+- [Monitoramento de modelos: versões, avaliação contínua e drift](docs/ml/MODEL_MONITORING.md)
 - [Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md)
 - [Auditoria do legado](docs/architecture/REFACTORING_AUDIT.md)
 - [Relatório da detecção de anomalias](docs/ml/ANOMALY_DETECTION.md)

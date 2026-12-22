@@ -10,6 +10,7 @@ preserva; por isso reler o topico, ou reiniciar no meio, leva as mesmas decisoes
 """
 
 import json
+import time
 import uuid
 from collections import Counter
 from dataclasses import asdict, dataclass, replace
@@ -145,6 +146,8 @@ class RunDetector:
         self._carry = Carry.empty(len(manifest.cells))
         # Avaliacoes ja emitidas dos alertas ainda guardados.
         self._emitted: dict[tuple[int, str, int], dict[str, dict]] = {}
+        # (segundos, medicoes) de cada passo desde a ultima leitura. Nao vai para o estado salvo.
+        self.timings: list[tuple[float, int]] = []
 
     def add(self, partition: int, item: Measurement) -> None:
         cell = self._cells.get(item.cell_code)
@@ -203,10 +206,13 @@ class RunDetector:
         if not ready:
             return []
         self._pending = [row for row in self._pending if row[1] >= self.boundary]
+        started = time.perf_counter()
         self._evaluate(_metrics(self.manifest, ready))
         collected = self._collect()
         steps = self._new_steps(collected)
         self._trim(collected)
+        # Latencia de inferencia: features, pontuacao, alertas, classe, risco e explicacao das medicoes novas.
+        self.timings.append((time.perf_counter() - started, len(ready)))
         return steps
 
     def finish(self) -> list[dict]:

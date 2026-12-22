@@ -4,6 +4,14 @@ x-backend-environment: &backend-environment
   ENVIRONMENT: docker
   DATABASE_URL: postgresql+psycopg://network_intelligence:${POSTGRES_PASSWORD:-network_intelligence}@postgres:5432/network_intelligence
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  LOG_FORMAT: json
+  # Os consumidores servem /metrics nesta porta (Prometheus, perfil monitoring); a API serve em :8000/metrics.
+  WORKER_METRICS_PORT: "9101"
+
+# Conta dos processos que falam com a API.
+x-api-credentials: &api-credentials
+  API_USER: servico
+  API_PASSWORD: ${SERVICE_PASSWORD:-servico-demo}
 
 # As migracoes rodam na subida do backend; os consumidores esperam por elas e pelos topicos.
 x-worker-dependencies: &worker-dependencies
@@ -32,7 +40,12 @@ services:
 
   backend:
     build: ./backend
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      JWT_SECRET: ${JWT_SECRET:-}
+      # So na maquina local: a API escuta em 127.0.0.1. Quem ja existe nao e alterado.
+      BOOTSTRAP_USERS: >-
+        operador:operator:${OPERATOR_PASSWORD:-operador-demo},leitura:reader:${READER_PASSWORD:-leitura-demo},servico:operator:${SERVICE_PASSWORD:-servico-demo}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -99,21 +112,107 @@ services:
     depends_on: *worker-dependencies
     restart: unless-stopped
 
+  # Executa as simulacoes pedidas pela interface. A rede precisa ser a do treino do detector.
+  simulator:
+    build: ./simulator
+    command: ["serve", "--config", "configs/${SIMULATOR_NETWORK:-development}.yaml", "--api-url", "http://backend:8000/api/v1"]
+    environment:
+      <<: *api-credentials
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on: *worker-dependencies
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   # Precisa de um artefato treinado em analytics/artifacts/operational, que nao vem no repositorio. Por isso fica
   # em um perfil a parte: docker compose --profile detector up -d
+  # A versao ativa (network_analytics register --promote) e procurada em /artifacts, pelo SHA-256; enquanto
+  # nenhuma estiver disponivel, vale /artifact. A troca vale para as simulacoes novas, sem reiniciar.
   detector:
     profiles: [detector]
     build: ./analytics
-    command: ["stream", "--artifact", "/artifact", "--api-url", "http://backend:8000/api/v1", "--state", "/state"]
+    command:
+      - stream
+      - --artifact
+      - /artifact
+      - --artifacts
+      - /artifacts
+      - --api-url
+      - http://backend:8000/api/v1
+      - --state
+      - /state
+      - --metrics-port
+      - "9102"
     environment:
+      <<: *api-credentials
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      LOG_FORMAT: json
     volumes:
       - ${DETECTOR_ARTIFACT:-./analytics/artifacts/operational}:/artifact:ro
+      - ${DETECTOR_ARTIFACTS:-./analytics/artifacts}:/artifacts:ro
       - detector_state:/state
     depends_on: *worker-dependencies
     restart: unless-stopped
+
+  # Avalia cada analise concluida contra o gabarito da simulacao e mede o drift contra o periodo de treino do
+  # modelo (drift-reference.json, ao lado de cada artefato em /artifacts). So fala com a API.
+  monitor:
+    profiles: [detector]
+    build: ./analytics
+    command: ["monitor", "--artifacts", "/artifacts", "--api-url", "http://backend:8000/api/v1"]
+    environment:
+      <<: *api-credentials
+      LOG_FORMAT: json
+    volumes:
+      - ${DETECTOR_ARTIFACTS:-./analytics/artifacts}:/artifacts:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Coleta e painel prontos: docker compose --profile monitoring up -d. Painel em http://127.0.0.1:3002,
+  # aberto para leitura sem login; para editar, admin com GRAFANA_PASSWORD.
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-grafana-demo}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/network-intelligence.json
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
 
 volumes:
   postgres_data:
   kafka_data:
   detector_state:
+  prometheus_data:
+  grafana_data:

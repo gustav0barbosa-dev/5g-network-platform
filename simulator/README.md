@@ -20,7 +20,8 @@ python -m network_simulator generate --config configs/mixed.yaml --output output
 python -m network_simulator publish output/mixed --api-url http://127.0.0.1:8000/api/v1 --create-cells
 ```
 
-Ajuste a porta da API se necessário (por exemplo, 8001). Testes: `python -m pytest`.
+Ajuste a porta da API se necessário (por exemplo, 8001). `publish`, `stream` e `serve` entram na API com `API_USER` e
+`API_PASSWORD`, de um usuário operador (no Compose: `servico` e `servico-demo`). Testes: `python -m pytest`.
 
 | Opção de `generate` | Efeito |
 |---|---|
@@ -55,6 +56,20 @@ Kafka confirmar cada uma. Interrompido, pode ser repetido: o `event_id` é o mes
 
 Com `--scenario`, é outra simulação, com outro id. Fora das janelas injetadas, os valores são os do dataset original
 (`keep_events: false` também retira as degradações dele).
+
+### Modo serviço
+
+```powershell
+python -m network_simulator serve --config configs/development.yaml --api-url http://127.0.0.1:8000/api/v1
+```
+
+É o serviço `simulator` do Compose. Espera comandos no tópico `simulation-commands` (iniciar, injetar, parar), executa
+uma transmissão por vez e informa o andamento pela API. A configuração define a rede; os eventos dela são retirados, e a
+simulação começa normal.
+
+A injeção não cria outra simulação: vale a partir da próxima medição ainda não enviada, muda só a janela e a célula
+pedidas, e entra no gabarito antes da primeira medição alterada. Duas injeções sobrepostas na mesma célula são recusadas.
+Se o serviço cair, a sessão termina como falha, e é preciso iniciar outra.
 
 ## Arquivos gerados
 

@@ -10,6 +10,7 @@ a criação automática de tópicos fica desligada, para um nome errado falhar e
 |---|---|---|---|---|
 | `network-metrics` | `cell_code` | 6 | 7 dias | `NetworkMetricEvent` v1.0 e marcas de fim de transmissão |
 | `analysis-results` | id da análise | 3 | 7 dias | Anomalias e avaliações da detecção contínua |
+| `simulation-commands` | id da sessão | 1 | 1 dia | Iniciar, injetar e parar, da API para o simulador |
 | `network-metrics-dlq` | a da mensagem original | 1 | 30 dias | Métricas recusadas, com o motivo |
 | `analysis-results-dlq` | a da mensagem original | 1 | 30 dias | Resultados recusados, com o motivo |
 

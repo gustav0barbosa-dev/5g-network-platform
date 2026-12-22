@@ -9,7 +9,7 @@ Este documento separa o que **existe** do que está **planejado**. O progresso f
 ## Hoje
 
 ```
-frontend (React, 5173) ──/api──► backend (FastAPI, 8000) ──► PostgreSQL (5432)
+frontend (React, 3000) ──/api──► backend (FastAPI, 8000) ──► PostgreSQL (5432)
                                     ▲
 configuração YAML ──► simulator ────┘ HTTP: células, simulação com gabarito, arquivos de métricas
                          │
@@ -36,7 +36,9 @@ simulator stream ──► network-metrics ──┬──► metrics-consumer �
   [`OPERATIONAL_INTELLIGENCE.md`](../ml/OPERATIONAL_INTELLIGENCE.md).
 - Streaming: `simulator stream` transmite um dataset, com degradações injetadas; dois consumidores no backend gravam
   métricas e análises; `analytics stream` detecta continuamente.
-- Frontend apenas com a base; nenhuma página consome a API.
+- Dashboard: visão geral, monitoramento, anomalias, risco e incidentes, com login e dois papéis. Inicia, degrada e para
+  uma simulação ao vivo por comandos no Kafka, e recebe alertas e incidentes por Server-Sent Events.
+- Falta: desempenho do modelo por versão e drift (Etapa 7).
 
 ## Destino
 
@@ -83,6 +85,12 @@ simulador: só conhece o formato das pastas, o contrato de métricas e a API.
 | 17 | Análise contínua chega ao backend pelo tópico `analysis-results` | Sobrevive ao backend fora do ar, e usa a validação do `POST /analyses` |
 | 18 | Marca d'água por partição, e não pelo relógio | Reler o tópico ou reiniciar leva às mesmas decisões |
 | 19 | Estado do detector em arquivo, junto com os offsets | Reinício rápido sem transações do Kafka; sem o arquivo, o tópico é relido |
+| 20 | Interface controla a simulação por comandos no Kafka; o andamento volta pela API | O simulador continua sem acesso ao banco, e a API não executa processos |
+| 21 | Injeção altera a simulação em andamento, sem trocar o id | Só mudam medições não enviadas, e o gabarito é gravado antes delas |
+| 22 | JWT com dois papéis, verificado em um ponto único pelo método HTTP | Rota nova nasce protegida; GET para todos, o resto só para operador |
+| 23 | Eventos ao vivo por SSE, com consulta ao banco | Via de mão única; os consumidores gravam em outros processos, e um evento perdido se recupera consultando |
+| 24 | Faixa esperada vem da referência do artefato, publicada pelo analytics | A tela mostra o mesmo esperado que o detector usou, sem recalcular |
+| 25 | Tipos do frontend gerados do OpenAPI | Uma mudança na API quebra a compilação, e não a tela |
 
 ## Modelo de dados
 
@@ -105,6 +113,9 @@ Implementado:
 | `incidents` | id, analysis_run_id, cell_id, classification, status, severity, risk_score, opened_at, closed_at | `closed_at` só em RESOLVED e DISMISSED; índices para listar por análise, status e risco |
 | `incident_anomalies` | incident_id, anomaly_id | Cada anomalia em no máximo um incidente |
 | `incident_events` | id, incident_id, sequence, event_type, from_status, to_status, occurred_at, actor, note, details | Histórico; `UNIQUE (incident_id, sequence)` |
+| `users` | id, username, password_hash, role | `UNIQUE (username)`, `CHECK` de papel |
+| `simulation_sessions` | id, name, speed, hours, status, andamento e quem pediu | No máximo uma ativa, por índice único parcial |
+| `seasonal_references` | versão do modelo, célula e a referência por hora e tipo de dia | Uma por modelo e célula |
 
 Todas têm `created_at` e `updated_at` (exceto `incident_anomalies`). Uma célula com métricas, eventos de
 simulação, anomalias ou incidentes não pode ser excluída (409). Um evento vale em `[started_at, ended_at)`.
@@ -131,5 +142,5 @@ Por isso existem dois datasets: `mixed`, para treino e ajuste, e `holdout`, com 
 {"error": {"code": "conflict", "message": "Célula com cell_code CELL-001 já existe", "details": []}}
 ```
 
-Códigos: `validation_error` e `invalid_file` (422), `not_found` (404), `conflict` (409), `payload_too_large` (413),
+Códigos: `unauthorized` (401), `forbidden` (403), `validation_error` e `invalid_file` (422), `not_found` (404), `conflict` (409), `payload_too_large` (413),
 `http_error` e `internal_error` (500, sem detalhes internos na resposta).

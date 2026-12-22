@@ -52,6 +52,7 @@ class Incident(EntityMixin, Base):
         ),
         Index(None, "analysis_run_id", "risk_score", "opened_at"),
         Index(None, "analysis_run_id", "status"),
+        Index(None, "updated_at"),
     )
 
     analysis_run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("analysis_runs.id", ondelete="CASCADE"))

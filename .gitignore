@@ -57,3 +57,7 @@ simulator/output/
 # Modelos treinados e resultados do analytics
 analytics/artifacts/
 analytics/output/
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/

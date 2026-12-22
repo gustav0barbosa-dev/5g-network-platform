@@ -18,7 +18,7 @@ URL = "/api/v1/simulations"
 
 
 @pytest.fixture
-def payload(migrated_database):
+def payload(migrated_database, as_operator):
     suffix = uuid.uuid4().hex[:8].upper()
     with SessionLocal.begin() as session:
         region = Region(name=f"Concorrência {suffix}", state="SP")

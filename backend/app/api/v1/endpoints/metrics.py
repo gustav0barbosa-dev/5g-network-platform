@@ -7,6 +7,7 @@ from pydantic import AwareDatetime
 from app.infrastructure.database.session import SessionDep
 from app.modules.metrics import service
 from app.modules.metrics.schemas import MetricRead
+from app.modules.metrics.series import Bucket, MetricSeries, get_series
 
 router = APIRouter(prefix="/metrics", tags=["Métricas"])
 
@@ -32,4 +33,31 @@ def list_metrics(
         simulation_run_id=simulation_run_id,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get(
+    "/series", response_model=MetricSeries, summary="Série agregada de uma célula, com a faixa esperada"
+)
+def get_metric_series(
+    session: SessionDep,
+    cell_id: uuid.UUID,
+    start: Annotated[AwareDatetime | None, Query(description="Sem ele, `hours` antes do fim")] = None,
+    end: Annotated[AwareDatetime | None, Query(description="Exclusivo; sem ele, a última medição")] = None,
+    hours: Annotated[int, Query(ge=1, le=8784)] = 24,
+    bucket: Annotated[Bucket, Query(description="Dias em UTC")] = Bucket.FIVE_MINUTES,
+    simulation_run_id: uuid.UUID | None = None,
+    analysis_run_id: Annotated[
+        uuid.UUID | None, Query(description="Define a simulação e o modelo da faixa esperada")
+    ] = None,
+):
+    return get_series(
+        session,
+        cell_id,
+        bucket=bucket,
+        start=start,
+        end=end,
+        hours=hours,
+        simulation_run_id=simulation_run_id,
+        analysis_run_id=analysis_run_id,
     )

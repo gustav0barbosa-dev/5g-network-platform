@@ -18,8 +18,10 @@ settings.DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or (
     .render_as_string(hide_password=False)
 )
 
+from app.api.security import current_user  # noqa: E402
 from app.infrastructure.database.session import engine, get_session  # noqa: E402
 from app.main import app  # noqa: E402
+from app.modules.users.models import Role, User  # noqa: E402
 
 if not (engine.url.database or "").endswith("_test"):
     raise RuntimeError("O banco de testes precisa apontar para um banco com sufixo _test")
@@ -48,11 +50,18 @@ def session(migrated_database: None) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def as_operator() -> Iterator[None]:
+    """Um operador, sem passar pelo login: os testes de autenticacao estao em test_auth.py."""
+    app.dependency_overrides[current_user] = lambda: User(username="operadora", role=Role.OPERATOR)
+    yield
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(session: Session, as_operator: None) -> Iterator[TestClient]:
     app.dependency_overrides[get_session] = lambda: session
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
-    app.dependency_overrides.clear()
 
 
 @pytest.fixture

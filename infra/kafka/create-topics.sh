@@ -13,5 +13,6 @@ create() { # topico, particoes, retencao em ms
 
 create network-metrics "$partitions" $((7 * day))
 create analysis-results 3 $((7 * day))
+create simulation-commands 1 $day
 create network-metrics-dlq 1 $((30 * day))
 create analysis-results-dlq 1 $((30 * day))

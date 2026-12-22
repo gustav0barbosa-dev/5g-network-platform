@@ -25,6 +25,8 @@ POSTGRES = os.environ.get(
     "postgresql://network_intelligence:network_intelligence@127.0.0.1:5432/postgres",
 )
 PARTITIONS = 6
+# Usuario de servico de cada plataforma, criado em __enter__. Os comandos herdam estas variaveis.
+os.environ |= {"API_USER": "servico", "API_PASSWORD": "senha-de-integracao"}
 
 
 def command(project: str, *arguments: str, env: dict[str, str] | None = None) -> str:
@@ -81,7 +83,8 @@ class Service:
 
 
 class Platform:
-    def __init__(self, folder: Path, artifact: Path | None = None) -> None:
+    def __init__(self, folder: Path, artifact: Path | None = None, artifacts: Path | None = None) -> None:
+        """artifacts: pasta onde o detector procura a versao ativa, consultada a cada segundo."""
         folder.mkdir(parents=True, exist_ok=True)
         suffix = uuid.uuid4().hex[:8]
         self.folder = folder
@@ -122,6 +125,7 @@ class Platform:
             *("--metrics-topic", self.metrics),
             *("--results-topic", self.results),
             *("--group", f"{self.group}-detector"),
+            *(("--artifacts", str(artifacts), "--model-check-seconds", "1") if artifacts else ()),
         )
         self.workers = [self.metrics_consumer, self.analysis_consumer, self.detector]
 
@@ -133,6 +137,8 @@ class Platform:
         for future in self.admin.create_topics(topics).values():
             future.result(30)
         command("backend", "alembic", "upgrade", "head", env=self.env)
+        user = ("create-user", os.environ["API_USER"], "--role", "operator")
+        command("backend", "app.manage", *user, env={**self.env, "USER_PASSWORD": os.environ["API_PASSWORD"]})
         self.api.start()
         health = self.api_url.replace("/api/v1", "/health/ready")
         wait_for(lambda: _responds(health), 60, "a API responder")

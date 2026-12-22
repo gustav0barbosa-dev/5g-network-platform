@@ -31,6 +31,7 @@ from network_analytics.classifier import (
     train_approaches,
 )
 from network_analytics.dataset import (
+    INDICATORS,
     OUTAGE,
     Event,
     Manifest,
@@ -40,6 +41,7 @@ from network_analytics.dataset import (
     load_metrics,
     read_manifest,
 )
+from network_analytics.drift import write_reference
 from network_analytics.errors import AnalyticsError
 from network_analytics.explain import detection_factors, outage_summary, rule_factors, shap_factors, summary
 from network_analytics.risk import POLICY, assess
@@ -73,7 +75,17 @@ def train_classifier(detector_folder: Path, dataset: Path, output: Path, grid=No
     data = development_examples(detector, dataset, shares)
     selection = train_approaches(data["train"], data["validation"], **({"grid": grid} if grid else {}))
     _save(output, detector_folder, detector, selection, data, dataset)
+    write_drift_reference(output, detector, dataset)
     return json.loads((output / METADATA).read_text(encoding="utf-8"))
+
+
+def write_drift_reference(output: Path, detector: Artifact, dataset: Path) -> dict:
+    """A distribuicao do periodo de treino, para o relatorio de drift. Fora do metadata.json: nao muda o
+    SHA-256 do artefato e pode ser gerada depois, com o comando drift-reference."""
+    metrics = load_metrics(dataset)
+    limits = detector.shares.range(metrics.manifest, "train")
+    hashes = file_hashes(dataset, metrics.manifest)
+    return write_reference(output, metrics, detector.reference, limits, hashes)
 
 
 def _save(
@@ -253,6 +265,103 @@ def analysis_document(
     }
 
 
+def model_version(operational: Operational) -> dict:
+    return {
+        "name": MODEL_NAME,
+        "version": VERSION,
+        "artifact_sha256": operational.sha256,
+        "details": {
+            "detector": operational.detector.selected.name,
+            "detector_sha256": operational.metadata["detector"]["sha256"],
+            "classifier": operational.selected,
+            "cuts": operational.metadata["approaches"][operational.selected]["cuts"],
+        },
+    }
+
+
+DETECTOR_METRICS = (
+    "threshold",
+    "precision",
+    "recall",
+    "f1",
+    "average_precision",
+    "event_recall",
+    "median_delay_minutes",
+    "alerts",
+    "false_alerts",
+    "false_alerts_per_cell_day",
+)
+
+
+def registration_document(operational: Operational) -> dict:
+    """O que `register` envia: a identidade do artefato, o dataset de treino e as metricas da validacao.
+
+    Tudo vem do metadata.json, gravado no treino: registrar nao rele o dataset nem refaz a validacao.
+    """
+    trained = operational.metadata["risk_policy"]["version"]
+    if trained != POLICY["version"]:
+        raise AnalyticsError(
+            f"Artefato gerado com a política de risco {trained}, e este código aplica {POLICY['version']}. "
+            "Treine de novo"
+        )
+    detector = operational.detector.metadata
+    selected = detector["selected_detector"]
+    metrics = detector["validation"]["detectors"][selected]
+    approach = operational.metadata["approaches"][operational.selected]
+    training = operational.metadata["training"]
+    return {
+        **model_version(operational),
+        "training_dataset_sha256": dataset_sha256(training["sha256"]),
+        "training_simulation_run_id": training["simulation_run_id"],
+        "validation": {
+            # O treino e a validacao: o que o modelo ja viu da simulacao do treino.
+            "periods": {split: detector["periods"][split] for split in ("train", "validation")},
+            "detector": {"name": selected}
+            | {k: _plain(metrics[k]) for k in DETECTOR_METRICS if k in metrics},
+            "classifier": {"name": operational.selected, "macro_f1": approach["validation_macro_f1"]},
+        },
+        "risk_policy_version": trained,
+    }
+
+
+def dataset_sha256(hashes: dict[str, str]) -> str:
+    """SHA-256 do dataset inteiro: o da lista 'hash  arquivo' ordenada pelo nome, como a do sha256sum."""
+    listing = "".join(f"{digest}  {name}\n" for name, digest in sorted(hashes.items()))
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def _plain(value):
+    """NaN (metrica sem valor, como o atraso sem eventos detectados) vira nulo: JSON nao tem NaN."""
+    return None if isinstance(value, float) and np.isnan(value) else value
+
+
+def reference_document(operational: Operational, cells) -> dict | None:
+    """Valor esperado por hora local, para a faixa dos graficos. None se nenhuma celula esta na referencia."""
+    reference = operational.detector.reference
+    known = [position for position, code in enumerate(reference.cells) if code in set(cells)]
+
+    def by_indicator(values: np.ndarray) -> dict[str, list[float | None]]:
+        return {
+            name: [None if np.isnan(value) else round(float(value), 4) for value in values[:, column]]
+            for column, name in enumerate(INDICATORS)
+        }
+
+    if not known:
+        return None
+    return {
+        "model_version": model_version(operational),
+        "timezone": operational.detector.metadata["training"]["timezone"],
+        "cells": [
+            {
+                "cell_code": reference.cells[position],
+                "median": by_indicator(reference.median[position]),
+                "scale": by_indicator(reference.scale[position]),
+            }
+            for position in known
+        ],
+    }
+
+
 def analysis_header(
     operational: Operational, manifest: Manifest, analysis_id: str, limits, *, new_network: bool
 ) -> dict:
@@ -260,17 +369,7 @@ def analysis_header(
     return {
         "format": FORMAT,
         "id": analysis_id,
-        "model_version": {
-            "name": MODEL_NAME,
-            "version": VERSION,
-            "artifact_sha256": operational.sha256,
-            "details": {
-                "detector": operational.detector.selected.name,
-                "detector_sha256": operational.metadata["detector"]["sha256"],
-                "classifier": operational.selected,
-                "cuts": operational.metadata["approaches"][operational.selected]["cuts"],
-            },
-        },
+        "model_version": model_version(operational),
         "simulation_run_id": manifest.simulation_run_id,
         "risk_policy_version": POLICY["version"],
         "new_network": new_network,

@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from app.api.security import CurrentUser
 from app.infrastructure.database.session import SessionDep
 from app.modules.analyses.models import Severity
 from app.modules.incidents import service
@@ -50,5 +51,5 @@ def get_incident(incident_id: uuid.UUID, session: SessionDep):
     },
     summary="Mudar o status: OPEN → ACKNOWLEDGED → RESOLVED; OPEN ou ACKNOWLEDGED → DISMISSED",
 )
-def update_status(incident_id: uuid.UUID, data: IncidentStatusUpdate, session: SessionDep):
-    return service.update_status(session, incident_id, data)
+def update_status(incident_id: uuid.UUID, data: IncidentStatusUpdate, session: SessionDep, user: CurrentUser):
+    return service.update_status(session, incident_id, data, user.username)

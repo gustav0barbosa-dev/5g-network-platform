@@ -130,6 +130,8 @@ def simulate(
 
     demand = profile.mean_load * _traffic_shape(clock.week_hour, profile.peak_shift)
     demand = demand * np.exp(0.12 * noise("demand", 90))
+    if config.traffic_trend:
+        demand = demand * (1 + config.traffic_trend.change * np.arange(config.steps) / config.steps)
     demand = demand + np.minimum(
         disturbance(DisturbanceType.TRAFFIC_SURGE), np.maximum(0, SURGE_LIMIT - demand)
     )

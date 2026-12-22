@@ -83,7 +83,9 @@ def get_incident(session: Session, incident_id: uuid.UUID) -> IncidentDetail:
     )
 
 
-def update_status(session: Session, incident_id: uuid.UUID, data: IncidentStatusUpdate) -> IncidentDetail:
+def update_status(
+    session: Session, incident_id: uuid.UUID, data: IncidentStatusUpdate, username: str
+) -> IncidentDetail:
     """Decisao do operador. A linha fica bloqueada ate o commit: de dois pedidos simultaneos, um vence."""
     incident = session.scalar(select(Incident).where(Incident.id == incident_id).with_for_update())
     if incident is None:
@@ -112,7 +114,7 @@ def update_status(session: Session, incident_id: uuid.UUID, data: IncidentStatus
             occurred_at=now,
             actor=Actor.OPERATOR,
             note=data.note,
-            details={},
+            details={"user": username},
         )
     )
     session.commit()

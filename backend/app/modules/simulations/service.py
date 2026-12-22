@@ -7,11 +7,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, InvalidInputError, NotFoundError
 from app.modules.cells.models import Cell
 from app.modules.cells.service import find_cell_ids
 from app.modules.simulations.models import SimulationEvent, SimulationRun
-from app.modules.simulations.schemas import SimulationCreate, SimulationEventRead
+from app.modules.simulations.schemas import SimulationCreate, SimulationEventCreate, SimulationEventRead
 
 
 def register_simulation(session: Session, data: SimulationCreate) -> tuple[SimulationRun, bool]:
@@ -55,6 +55,36 @@ def register_simulation(session: Session, data: SimulationCreate) -> tuple[Simul
     if not created and not _has_same_content(session, run, data, events):
         raise ConflictError(f"Simulação {data.id} já existe com conteúdo diferente")
     return run, bool(created)
+
+
+def append_events(session: Session, simulation_id: uuid.UUID, items: list[SimulationEventCreate]) -> int:
+    """Eventos injetados com a simulacao em andamento. Repetir nao duplica; devolve quantos eram novos."""
+    run = get_simulation(session, simulation_id)
+    if any(item.started_at < run.started_at or item.ended_at > run.finished_at for item in items):
+        raise InvalidInputError("Há evento fora do período da simulação")
+    cell_ids = find_cell_ids(session, {item.cell_code for item in items})
+    if missing := sorted({item.cell_code for item in items} - cell_ids.keys()):
+        raise NotFoundError(f"Células não encontradas: {', '.join(missing)}")
+    rows = [
+        {
+            **item.model_dump(exclude={"cell_code"}),
+            "cell_id": cell_ids[item.cell_code],
+            "simulation_run_id": simulation_id,
+        }
+        for item in sorted(items, key=lambda item: item.id)
+    ]
+    table = SimulationEvent.__table__
+    created = session.scalars(
+        pg_insert(table).values(rows).on_conflict_do_nothing(index_elements=["id"]).returning(table.c.id)
+    ).all()
+    stored = session.execute(
+        select(*(table.c[name] for name in rows[0])).where(table.c.id.in_([row["id"] for row in rows]))
+    ).mappings()
+    if {row["id"]: dict(row) for row in stored} != {row["id"]: row for row in rows}:
+        session.rollback()
+        raise ConflictError("Há evento já registrado com conteúdo diferente")
+    session.commit()
+    return len(created)
 
 
 def list_simulations(session: Session, *, limit: int = 100, offset: int = 0) -> Sequence[SimulationRun]:

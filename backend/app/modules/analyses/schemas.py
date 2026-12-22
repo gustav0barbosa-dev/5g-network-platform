@@ -199,6 +199,7 @@ class AssessmentRead(BaseModel):
     persistence: float
     user_impact: float
     spread: float | None
+    points: dict[str, float] = Field(description="Pontos de cada componente no score")
 
 
 class ExplanationRead(BaseModel):

@@ -11,6 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from app.core.logging import request_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -23,6 +25,16 @@ class DomainError(Exception):
         self.message = message
 
 
+class UnauthorizedError(DomainError):
+    status_code = 401
+    code = "unauthorized"
+
+
+class ForbiddenError(DomainError):
+    status_code = 403
+    code = "forbidden"
+
+
 class NotFoundError(DomainError):
     status_code = 404
     code = "not_found"
@@ -31,6 +43,11 @@ class NotFoundError(DomainError):
 class ConflictError(DomainError):
     status_code = 409
     code = "conflict"
+
+
+class ServiceUnavailableError(DomainError):
+    status_code = 503
+    code = "service_unavailable"
 
 
 class InvalidInputError(DomainError):
@@ -58,7 +75,10 @@ def _response(status: int, code: str, message: str, details: list[dict] | None =
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
-        return _response(exc.status_code, exc.code, exc.message)
+        response = _response(exc.status_code, exc.code, exc.message)
+        if exc.status_code == 401:
+            response.headers["WWW-Authenticate"] = "Bearer"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
@@ -78,4 +98,8 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         # O detalhe vai para o log; o cliente nao recebe informacao interna.
         logger.exception("Erro não tratado em %s %s", request.method, request.url.path, exc_info=exc)
-        return _response(500, "internal_error", "Erro interno do servidor")
+        response = _response(500, "internal_error", "Erro interno do servidor")
+        # Esta resposta sai por fora do middleware do id: o cliente precisa dele para achar o log do erro.
+        if current := request_id.get():
+            response.headers["X-Request-ID"] = current
+        return response
