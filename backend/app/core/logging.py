@@ -44,9 +44,11 @@ def configure_logging(level: str, log_format: str = "text") -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
-    # O uvicorn tem handlers proprios; no formato JSON, tudo passa pelo da raiz.
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
-        logger = logging.getLogger(name)
-        if log_format == "json":
-            logger.handlers.clear()
-            logger.propagate = True
+    # O uvicorn tem handlers proprios; no formato JSON, tudo passa pelo da raiz. O log de acesso dele, se
+    # desligado com --no-access-log (sem handlers), fica desligado: o middleware ja registra cada requisicao.
+    if log_format == "json":
+        for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+            logger = logging.getLogger(name)
+            if name != "uvicorn.access" or logger.handlers:
+                logger.handlers.clear()
+                logger.propagate = True

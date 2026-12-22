@@ -97,7 +97,7 @@ class Database:
                     if value is not None:
                         family.add_metric([*labels[item.id], scope.value], value)
             if summary.drift is not None:
-                drift_alerts.add_metric(labels[item.id], summary.drift.alerts)
+                drift_alerts.add_metric(labels[item.id], len(summary.drift.variables_with_alert))
                 reports = session.scalars(
                     select(DataDriftReport).where(
                         DataDriftReport.analysis_run_id == summary.drift.analysis_run_id

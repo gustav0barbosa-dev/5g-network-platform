@@ -128,7 +128,7 @@ def test_metrics_reflect_model_evaluation_drift_and_swap(client, analysis_run): 
     assert sample(body, "ni_model_f1", **labels, scope="unseen") == pytest.approx(2 * p * r / (p + r))
     assert sample(body, "ni_model_false_alerts_per_cell_day", **labels, scope="unseen") == pytest.approx(0.3)
     assert sample(body, "ni_model_f1", **labels, scope="seen") is None
-    assert sample(body, "ni_data_drift_alerts", **labels) == 2
+    assert sample(body, "ni_data_drift_alerts", **labels) == 1  # PSI e KS da mesma variavel contam uma vez
     assert sample(body, "ni_data_drift_value", **labels, variable="prb_utilization", metric="psi") == 0.9
     assert sample(body, "ni_inference_p95_seconds", **labels) == pytest.approx(0.2)
     assert sample(body, "ni_model_active", **labels) is None
@@ -196,3 +196,20 @@ def test_heartbeat_requires_operator(client):
     app.dependency_overrides[current_user] = lambda: User(username="leitora", role=Role.READER)
     assert client.put("/api/v1/workers/detector/heartbeat", json={"started_at": STARTED}).status_code == 403
     assert client.get("/api/v1/workers").status_code == 200
+
+
+def test_uvicorn_access_log_stays_off_when_disabled():
+    """--no-access-log esvazia os handlers do uvicorn.access; o formato JSON nao pode religa-lo."""
+    from app.core.logging import configure_logging
+
+    root, access = logging.getLogger(), logging.getLogger("uvicorn.access")
+    saved = root.handlers[:], root.level, access.handlers[:], access.propagate
+    try:
+        access.handlers[:], access.propagate = [], False
+        configure_logging("INFO", "json")
+        assert access.propagate is False
+        access.handlers[:] = [logging.NullHandler()]
+        configure_logging("INFO", "json")
+        assert access.propagate is True and access.handlers == []
+    finally:
+        root.handlers[:], root.level, access.handlers[:], access.propagate = saved
