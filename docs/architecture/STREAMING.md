@@ -121,8 +121,12 @@ sistema não o descarta mais. Um incidente encerrado não é reaberto: uma anoma
 
 A cada 10 segundos, e ao parar, o detector grava o estado junto com os offsets que ele já inclui, em um arquivo trocado
 de uma vez. Ao voltar, relê só o que veio depois. Sem o arquivo, relê o tópico inteiro e chega ao mesmo resultado,
-desde que os dados ainda estejam na retenção de 7 dias. Com outro artefato, o estado é descartado, e as simulações do
-tópico ganham análises novas, porque o id da análise depende do artefato.
+desde que os dados ainda estejam na retenção de 7 dias. O estado guarda o artefato de cada simulação em andamento, e
+cada uma volta com o dela. Se algum desses artefatos não estiver mais nas pastas do detector, o estado é descartado, e
+as simulações do tópico ganham análises novas, porque o id da análise depende do artefato.
+
+A versão ativa do modelo é trocada sem reiniciar o detector, e vale para as simulações que começarem depois da troca:
+[`MODEL_MONITORING.md`](../ml/MODEL_MONITORING.md#troca-sem-reiniciar-o-detector).
 
 ## Medidas
 

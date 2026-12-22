@@ -93,6 +93,13 @@ que não corresponde aos componentes, pela política de risco duplicada em `app/
 As regras de incidente estão em `app/modules/incidents/rules.py` e em
 [`OPERATIONAL_INTELLIGENCE.md`](../docs/ml/OPERATIONAL_INTELLIGENCE.md#incidentes).
 
+## Versões de modelo
+
+`/model-versions` registra os artefatos (`network_analytics register`), promove uma versão a ativa, a que o detector
+contínuo usa, e guarda o histórico de quem promoveu, quando e por quê. Uma única versão ativa, garantida pelo banco; só
+uma versão registrada, com dataset de treino, validação e política de risco, pode ser promovida. O backend guarda o
+registro, nunca o arquivo do artefato. Rotas e regras em [`MODEL_MONITORING.md`](../docs/ml/MODEL_MONITORING.md).
+
 ## Dashboard
 
 | Rota | Uso |

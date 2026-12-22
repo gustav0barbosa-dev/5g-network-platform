@@ -119,13 +119,16 @@ python -m network_analytics publish output/mixed --api-url http://127.0.0.1:8001
 | `evaluate-classifier` | Mede as três abordagens, o risco e a perda de eventos; rode uma vez por dataset | Sim |
 | `analyze` | Grava `analysis.json`: alertas, classe, risco e explicações nos dois momentos | Não |
 | `publish` | Envia `analysis.json` para `POST /analyses`; repetir não duplica | Não |
+| `register` | Registra o artefato na API como versão candidata, com o dataset de treino, a validação e a política de risco; `--promote` a torna ativa | Não |
 
 O artefato operacional é autocontido: o detector vai copiado para `detector/`, os modelos XGBoost ficam no formato
 JSON nativo (`*.json`, sem pickle) e o `metadata.json` guarda o SHA-256 de todos os arquivos, as tentativas e as
 versões das bibliotecas, inclusive xgboost. O `detector/model.joblib` continua sujeito ao aviso acima. O
 `analysis.json` não depende da hora da execução: a mesma entrada gera os mesmos IDs (uuid5) e os mesmos bytes.
 
-`publish` e `stream` entram na API com `API_USER` e `API_PASSWORD`, de um usuário operador. `publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
+Versões, promoção e troca do modelo em uso: [`MODEL_MONITORING.md`](../docs/ml/MODEL_MONITORING.md).
+
+`publish`, `register` e `stream` entram na API com `API_USER` e `API_PASSWORD`, de um usuário operador. `publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
 
 ## Detecção contínua
 
@@ -137,7 +140,10 @@ Consome `network-metrics`, avalia cada instante quando a marca d'água passa del
 `analysis-results`. Roda até ser parado. Usa o artefato sem reajuste e chega ao resultado de `analyze`. Busca período,
 fuso e células da simulação na API, e nunca o gabarito. `--tolerance-minutes` (padrão: 10) é o atraso aceito. No
 Compose é o serviço `detector`, no perfil de mesmo nome. Ao ver uma simulação nova, publica na API a referência
-sazonal do artefato, de onde sai a faixa esperada dos gráficos; `publish --artifact` faz o mesmo para uma análise em lote. Funcionamento, garantias e limitações:
+sazonal do artefato, de onde sai a faixa esperada dos gráficos; `publish --artifact` faz o mesmo para uma análise em lote.
+Com `--artifacts PASTA`, segue a versão ativa da API (consultada a cada `--model-check-seconds`, padrão 30) e passa a
+usá-la nas simulações novas, sem reiniciar; `--artifact` vale enquanto nenhuma estiver ativa
+([`MODEL_MONITORING.md`](../docs/ml/MODEL_MONITORING.md#troca-sem-reiniciar-o-detector)). Funcionamento, garantias e limitações:
 [`STREAMING.md`](../docs/architecture/STREAMING.md).
 
 ## Testes
