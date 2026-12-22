@@ -30,7 +30,8 @@
         "tags": [
           "Saúde"
         ],
-        "summary": "O serviço consegue atender (banco acessível)",
+        "summary": "O serviço consegue atender: banco, Kafka e processos de fundo",
+        "description": "503 (DOWN) só sem o banco, porque sem ele a API não atende nada. Kafka inacessível ou processo de fundo sem sinal há mais que WORKER_STALE_SECONDS dão 200 com status DEGRADED: as consultas seguem funcionando, e quem espera a API ficar pronta não fica preso a um worker que depende dela.",
         "operationId": "readiness_health_ready_get",
         "responses": {
           "200": {
@@ -3422,6 +3423,95 @@
           }
         }
       }
+    },
+    "/api/v1/workers": {
+      "get": {
+        "tags": [
+          "Operação"
+        ],
+        "summary": "Processos de fundo e o último sinal de cada um",
+        "operationId": "list_workers_api_v1_workers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkerRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Workers Api V1 Workers Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workers/{name}/heartbeat": {
+      "put": {
+        "tags": [
+          "Operação"
+        ],
+        "summary": "Sinal de vida de um processo de fundo (detector e monitor; os consumidores gravam direto)",
+        "operationId": "heartbeat_api_v1_workers__name__heartbeat_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 50,
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5157,6 +5247,28 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HeartbeatCreate": {
+        "properties": {
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At",
+            "description": "Quando o processo começou: muda se ele reiniciar"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details",
+            "description": "Contagens do processo, livres"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "started_at"
+        ],
+        "title": "HeartbeatCreate"
       },
       "IncidentDetail": {
         "properties": {
@@ -7786,6 +7898,49 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorkerRead": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "beat_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Beat At",
+            "description": "Último sinal, na hora do banco"
+          },
+          "age_seconds": {
+            "type": "number",
+            "title": "Age Seconds"
+          },
+          "alive": {
+            "type": "boolean",
+            "title": "Alive",
+            "description": "Sinal mais recente que WORKER_STALE_SECONDS"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "started_at",
+          "beat_at",
+          "age_seconds",
+          "alive",
+          "details"
+        ],
+        "title": "WorkerRead"
       }
     },
     "securitySchemes": {

@@ -28,7 +28,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** O serviço consegue atender (banco acessível) */
+        /**
+         * O serviço consegue atender: banco, Kafka e processos de fundo
+         * @description 503 (DOWN) só sem o banco, porque sem ele a API não atende nada. Kafka inacessível ou processo de fundo sem sinal há mais que WORKER_STALE_SECONDS dão 200 com status DEGRADED: as consultas seguem funcionando, e quem espera a API ficar pronta não fica preso a um worker que depende dela.
+         */
         get: operations["readiness_health_ready_get"];
         put?: never;
         post?: never;
@@ -792,6 +795,40 @@ export interface paths {
         get: operations["list_drift_reports_api_v1_drift_reports_get"];
         /** Substituir o relatório de drift de uma análise (network_analytics monitor) */
         put: operations["replace_drift_reports_api_v1_drift_reports_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Processos de fundo e o último sinal de cada um */
+        get: operations["list_workers_api_v1_workers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workers/{name}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sinal de vida de um processo de fundo (detector e monitor; os consumidores gravam direto) */
+        put: operations["heartbeat_api_v1_workers__name__heartbeat_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1581,6 +1618,22 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeartbeatCreate */
+        HeartbeatCreate: {
+            /**
+             * Started At
+             * Format: date-time
+             * @description Quando o processo começou: muda se ele reiniciar
+             */
+            started_at: string;
+            /**
+             * Details
+             * @description Contagens do processo, livres
+             */
+            details?: {
+                [key: string]: unknown;
+            };
         };
         /** IncidentDetail */
         IncidentDetail: {
@@ -2662,6 +2715,33 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WorkerRead */
+        WorkerRead: {
+            /** Name */
+            name: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Beat At
+             * Format: date-time
+             * @description Último sinal, na hora do banco
+             */
+            beat_at: string;
+            /** Age Seconds */
+            age_seconds: number;
+            /**
+             * Alive
+             * @description Sinal mais recente que WORKER_STALE_SECONDS
+             */
+            alive: boolean;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
         };
     };
     responses: never;
@@ -4557,6 +4637,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriftReportRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workers_api_v1_workers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerRead"][];
+                };
+            };
+        };
+    };
+    heartbeat_api_v1_workers__name__heartbeat_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeartbeatCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerRead"];
                 };
             };
             /** @description Validation Error */

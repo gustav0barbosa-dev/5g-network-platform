@@ -2,6 +2,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.infrastructure.database.session import get_session
+from app.infrastructure.messaging import get_kafka_probe
 from app.main import app
 
 
@@ -12,7 +13,13 @@ def test_liveness(client):
 
 
 def test_readiness_up(client):
-    assert client.get("/health/ready").json() == {"status": "UP", "database": "UP"}
+    app.dependency_overrides[get_kafka_probe] = lambda: lambda: True
+    assert client.get("/health/ready").json() == {
+        "status": "UP",
+        "database": "UP",
+        "kafka": "UP",
+        "workers": {},
+    }
 
 
 def test_readiness_returns_503_when_database_is_down(client):

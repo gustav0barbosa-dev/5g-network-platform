@@ -12,6 +12,7 @@ from app.modules.references.models import SeasonalReference
 from app.modules.regions.models import Region
 from app.modules.simulations.models import SimulationEvent, SimulationRun
 from app.modules.users.models import User
+from app.modules.workers.models import WorkerHeartbeat
 
 __all__ = [
     "AnalysisRun",
@@ -36,4 +37,5 @@ __all__ = [
     "SimulationRun",
     "SimulationSession",
     "User",
+    "WorkerHeartbeat",
 ]

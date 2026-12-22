@@ -11,6 +11,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from app.core.logging import request_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -96,4 +98,8 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         # O detalhe vai para o log; o cliente nao recebe informacao interna.
         logger.exception("Erro não tratado em %s %s", request.method, request.url.path, exc_info=exc)
-        return _response(500, "internal_error", "Erro interno do servidor")
+        response = _response(500, "internal_error", "Erro interno do servidor")
+        # Esta resposta sai por fora do middleware do id: o cliente precisa dele para achar o log do erro.
+        if current := request_id.get():
+            response.headers["X-Request-ID"] = current
+        return response

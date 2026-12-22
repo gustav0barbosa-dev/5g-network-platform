@@ -16,6 +16,7 @@ from app.api.v1.endpoints import (
     references,
     regions,
     simulations,
+    workers,
 )
 
 protected = APIRouter(dependencies=[Depends(authorize)])
@@ -32,6 +33,7 @@ protected.include_router(references.router)
 protected.include_router(live.router)
 protected.include_router(model_versions.router)
 protected.include_router(model_monitoring.router)
+protected.include_router(workers.router)
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)

@@ -25,7 +25,7 @@ def handle(messages: Sequence[Message]) -> Outcome:
 
 
 def main() -> None:
-    configure_logging(settings.LOG_LEVEL)
+    configure_logging(settings.LOG_LEVEL, settings.LOG_FORMAT)
     run_until_signal(
         Worker("metrics", settings.KAFKA_METRICS_TOPIC, settings.KAFKA_METRICS_DLQ_TOPIC, handle)
     )

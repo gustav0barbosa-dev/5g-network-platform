@@ -36,4 +36,5 @@ def test_migrations_are_reversible(alembic_config, migrated_database):
         "model_evaluations",
         "model_inference_stats",
         "data_drift_reports",
+        "worker_heartbeats",
     } <= set(inspect(engine).get_table_names())
