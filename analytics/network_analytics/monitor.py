@@ -70,6 +70,7 @@ class Monitor:
                     finished += 1
             except AnalyticsError as exc:
                 self._warn(analysis["id"], "falha", f"Análise {analysis['id']}: {exc}")
+            self.heartbeat({"analyses_done": len(self.done)})  # uma rodada longa nao parece parada
         return finished
 
     def process(self, analysis: dict) -> bool:

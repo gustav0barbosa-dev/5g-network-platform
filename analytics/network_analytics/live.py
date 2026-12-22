@@ -28,6 +28,7 @@ import httpx
 import numpy as np
 from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, KafkaException, Producer, TopicPartition
 
+from network_analytics import telemetry
 from network_analytics.catalog import Artifacts
 from network_analytics.dataset import Manifest, _parse_instant
 from network_analytics.errors import AnalyticsError
@@ -321,6 +322,9 @@ class InferenceStats:
             _, durations, counts = self._items.setdefault(operational.sha256, (operational, [], []))
             durations.append(seconds)
             counts.append(measurements)
+            labels = telemetry.model_labels(model_version(operational))
+            telemetry.INFERENCE.labels(*labels).observe(seconds)
+            telemetry.MEASUREMENTS.labels(*labels).inc(measurements)
 
     def flush(self, *, force: bool = False) -> None:
         if not force and time.monotonic() - self._opened < self._seconds:
@@ -374,6 +378,7 @@ def run_stream(
     model = ActiveModel(router, artifacts, client, options.model_seconds)
     model.check()
     stats = InferenceStats(client)
+    heartbeat = telemetry.Heartbeat(client, "detector")
     consumer = Consumer(
         {
             "bootstrap.servers": options.servers,
@@ -402,7 +407,7 @@ def run_stream(
             ]
         )
         logger.info("Consumindo %s %s", options.metrics_topic, "do estado salvo" if resumed else "do início")
-        _loop(router, consumer, producer, options, path, stopping, model, stats)
+        _loop(router, consumer, producer, options, path, stopping, model, stats, heartbeat)
     except KafkaException as exc:
         raise AnalyticsError(f"Falha no Kafka: {exc.args[0].str()}") from exc
     finally:
@@ -420,6 +425,7 @@ def _loop(
     stopping,
     model: ActiveModel,
     stats: InferenceStats,
+    heartbeat: telemetry.Heartbeat,
 ) -> None:
     at_end: set[int] = set()
     saved = reported = time.monotonic()
@@ -450,6 +456,7 @@ def _loop(
         router.timings.clear()
         stats.flush()
         model.check()
+        _observe(router, consumer, options.metrics_topic, heartbeat)
         now = time.monotonic()
         if dirty and now - saved >= SAVE_SECONDS:
             _save(router, consumer, options, path)
@@ -458,6 +465,23 @@ def _loop(
             reported = now
             for run_id, run in router.runs.items():
                 logger.info("Simulação %s: %s", run_id, _format(run.counts))
+
+
+def _observe(router: Router, consumer, topic: str, heartbeat: telemetry.Heartbeat) -> None:
+    """Metricas e sinal de vida. O atraso usa o fim do topico que o consumidor ja tem, sem ir ao broker."""
+    current = telemetry.model_labels(model_version(router.operational))
+    telemetry.ACTIVE_MODEL.clear()
+    telemetry.ACTIVE_MODEL.labels(*current).set(1)
+    telemetry.ACTIVE_RUNS.set(len(router.runs))
+    lag = 0
+    for partition in router.partitions:
+        low, high = consumer.get_watermark_offsets(TopicPartition(topic, partition), cached=True)
+        if high < 0:
+            continue
+        behind = max(high - router.offsets.get(partition, max(low, 0)), 0)
+        telemetry.LAG.labels(topic, str(partition)).set(behind)
+        lag += behind
+    heartbeat({"runs": len(router.runs), "closed": len(router.closed), "model": current, "lag": lag})
 
 
 def _save(router: Router, consumer, options: Options, path: Path) -> None:

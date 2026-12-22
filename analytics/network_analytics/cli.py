@@ -1,6 +1,5 @@
 import argparse
 import json
-import logging
 import os
 import signal
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from network_analytics import VERSION
+from network_analytics import VERSION, telemetry
 from network_analytics.artifact import load_artifact, save_artifact
 from network_analytics.auth import ApiAuth
 from network_analytics.classification import evaluate_approaches
@@ -181,6 +180,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--api-url", required=True, help="de onde vêm período e células da simulação")
     command.add_argument("--state", type=Path, required=True, help="pasta do estado, usada ao reiniciar")
+    command.add_argument(
+        "--metrics-port",
+        type=int,
+        default=0,
+        help="porta do /metrics no formato Prometheus; 0 desliga (padrão: %(default)s)",
+    )
     command.add_argument(
         "--bootstrap-servers", default=os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:29092")
     )
@@ -386,13 +391,13 @@ def _monitor(options: argparse.Namespace) -> None:
 
     if options.interval <= 0:
         raise AnalyticsError("--interval precisa ser positivo")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    telemetry.configure_logging()
     stopping = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopping.set())
     with _client(options) as client:
-        Monitor(client, Artifacts(None, options.artifacts)).run(options.interval, stopping, once=options.once)
+        monitor = Monitor(client, Artifacts(None, options.artifacts), telemetry.Heartbeat(client, "monitor"))
+        monitor.run(options.interval, stopping, once=options.once)
 
 
 def _stream(options: argparse.Namespace) -> None:
@@ -403,8 +408,10 @@ def _stream(options: argparse.Namespace) -> None:
         raise AnalyticsError("--tolerance-minutes não pode ser negativo")
     if options.model_check_seconds < 0:
         raise AnalyticsError("--model-check-seconds não pode ser negativo")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    if not 0 <= options.metrics_port <= 65535:
+        raise AnalyticsError("--metrics-port fora do intervalo 0-65535")
+    telemetry.configure_logging()
+    telemetry.serve_metrics(options.metrics_port)
     stopping = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopping.set())
