@@ -13,7 +13,9 @@ export function LoginPage() {
         api.POST('/api/v1/auth/login', {
           body: { username, password, scope: '' },
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          bodySerializer: (body) => new URLSearchParams({ username: body.username, password: body.password }),
+          // Já como texto: o Request do Node 22 (testes, sob jsdom) recusa o URLSearchParams de outro ambiente.
+          bodySerializer: (body) =>
+            new URLSearchParams({ username: body.username, password: body.password }).toString(),
         }),
       ),
     onSuccess: (token) => setToken(token.access_token),
