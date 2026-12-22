@@ -27,7 +27,8 @@ INFERENCE = Histogram(
     "detector_inference_seconds",
     "Tempo de um passo de avaliacao: features, pontuacao, alertas, classe, risco e explicacao",
     MODEL,
-    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+    # Um passo avalia o que chegou desde o anterior: milhares de medicoes quando o detector esta atrasado.
+    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
 )
 MEASUREMENTS = Counter("detector_measurements_total", "Medicoes avaliadas", MODEL)
 ACTIVE_MODEL = Gauge("detector_model", "1 no artefato usado nas simulacoes que comecarem agora", MODEL)

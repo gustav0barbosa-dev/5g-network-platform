@@ -108,7 +108,12 @@ class Monitor:
                 return False
             put_json(self.client, "/drift-reports", {"analysis_run_id": analysis_id, "reports": reports})
             flagged = sorted({f"{r['kind']}:{r['variable']}" for r in reports if r["alert"]})
-            logger.info("Análise %s: drift em %d variáveis %s", analysis_id, len(flagged), flagged or "")
+            if flagged:
+                logger.info(
+                    "Análise %s: drift em %d variáveis: %s", analysis_id, len(flagged), ", ".join(flagged)
+                )
+            else:
+                logger.info("Análise %s: sem drift", analysis_id)
         return True
 
     def evaluate(
