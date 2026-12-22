@@ -21,13 +21,25 @@ Do banco vazio ao incidente tratado, sem linha de comando depois de subir os ser
    O padrão dos dois lados é `development`. Para um treino mais rápido, use `mixed` nos dois (10 células), com
    `DETECTOR_ARTIFACT` apontando para o artefato, como faz o job `e2e` da [CI](../../.github/workflows/ci.yml).
 
-2. **Serviços**, incluindo o detector:
+2. **Serviços**, incluindo o detector, o monitor do modelo e os painéis:
 
    ```powershell
-   docker compose --profile detector up -d --build --wait
+   docker compose --profile detector --profile monitoring up -d --build --wait
    ```
 
-3. Abra http://localhost:3000 e entre com um dos usuários criados na primeira subida:
+3. **Registrar o modelo**, uma vez, para a avaliação contínua e o drift (o detector funciona sem isso):
+
+   ```powershell
+   cd analytics
+   $env:API_USER = "servico"; $env:API_PASSWORD = "servico-demo"
+   python -m network_analytics register --artifact artifacts/operational --api-url http://127.0.0.1:8000/api/v1 --promote
+   cd ..
+   ```
+
+   Um artefato treinado antes da Etapa 7 precisa antes do `drift-reference.json`:
+   `python -m network_analytics drift-reference --artifact artifacts/operational --dataset ../simulator/output/development`.
+
+4. Abra http://localhost:3000 e entre com um dos usuários criados na primeira subida:
 
    | Usuário | Senha | Pode |
    |---|---|---|
@@ -49,7 +61,7 @@ Do banco vazio ao incidente tratado, sem linha de comando depois de subir os ser
 | 6. Consultar o risco | Visão geral e Risco | — | Score, severidade e de onde vêm os pontos |
 | 7. Entender o alerta | Anomalias, detalhe | Abra a anomalia | Frase explicativa, observado contra esperado e os fatores do modelo |
 | 8. Tratar o incidente | Incidentes, detalhe | `Reconhecer`, com uma nota | O histórico registra quem, quando e a nota |
-| 9. Desempenho do modelo e drift | — | — | **Ainda não existe:** depende da Etapa 7 |
+| 9. Desempenho do modelo e drift | Grafana, http://127.0.0.1:3002 | `Parar simulação` e aguarde até um minuto | O monitor avalia a análise concluída: F1, precision e recall da versão, drift por variável e a latência de inferência ([operação](OPERATIONS.md)) |
 
 Ao terminar, use `Parar simulação`. Os dados continuam consultáveis, e o seletor `Análise`, no topo, volta a qualquer
 análise anterior.

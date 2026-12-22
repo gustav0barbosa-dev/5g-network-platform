@@ -19,7 +19,7 @@ Em desenvolvimento, por etapas ([roadmap](docs/architecture/IMPLEMENTATION_ROADM
 | Classificação dos alertas, risco operacional, explicações e incidentes (API) | Disponível |
 | Streaming com Kafka: transmissão, gravação, detecção contínua e incidentes | Disponível |
 | Dashboard: visão geral, monitoramento, anomalias, risco e incidentes, com simulação ao vivo e login | Disponível |
-| Desempenho do modelo e drift | Planejado |
+| Versões do modelo, avaliação contínua, drift e observabilidade (logs, métricas, painéis) | Disponível |
 
 ## Como executar
 
@@ -32,6 +32,7 @@ docker compose up -d --build
 - Dashboard: http://localhost:3000 (usuário `operador`, senha `operador-demo`; só para uso local)
 - API e documentação interativa: http://localhost:8000/docs
 - Situação do serviço: http://localhost:8000/health/ready
+- Painéis da plataforma e do modelo (com `--profile monitoring`): http://localhost:3002
 
 As migrações do banco são aplicadas na inicialização. A detecção ao vivo precisa também de um modelo treinado:
 o **[guia da demonstração](docs/runbooks/DEMO.md)** vai do banco vazio ao incidente tratado.
@@ -152,6 +153,8 @@ com a simulação em andamento ([guia](docs/runbooks/DEMO.md)). Garantias, medid
 - [Guia da demonstração](docs/runbooks/DEMO.md)
 - [Arquitetura e decisões técnicas](docs/architecture/SYSTEM_ARCHITECTURE.md)
 - [Streaming: garantias, marca d'água e limitações](docs/architecture/STREAMING.md)
+- [Operação: saúde, logs, métricas e painéis](docs/runbooks/OPERATIONS.md)
+- [Monitoramento de modelos: versões, avaliação contínua e drift](docs/ml/MODEL_MONITORING.md)
 - [Roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md)
 - [Auditoria do legado](docs/architecture/REFACTORING_AUDIT.md)
 - [Relatório da detecção de anomalias](docs/ml/ANOMALY_DETECTION.md)

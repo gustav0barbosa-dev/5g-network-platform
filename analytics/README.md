@@ -120,6 +120,8 @@ python -m network_analytics publish output/mixed --api-url http://127.0.0.1:8001
 | `analyze` | Grava `analysis.json`: alertas, classe, risco e explicações nos dois momentos | Não |
 | `publish` | Envia `analysis.json` para `POST /analyses`; repetir não duplica | Não |
 | `register` | Registra o artefato na API como versão candidata, com o dataset de treino, a validação e a política de risco; `--promote` a torna ativa | Não |
+| `drift-reference` | Grava `drift-reference.json` em um artefato treinado antes da Etapa 7, depois de conferir que o dataset é o do treino. `train-classifier` já o grava | Não |
+| `monitor` | Roda até ser parado (ou `--once`): avalia cada análise concluída contra o gabarito da simulação, separando dados vistos e não vistos no treino, e mede o drift contra o período de treino. Grava pela API | Sim, pela API |
 
 O artefato operacional é autocontido: o detector vai copiado para `detector/`, os modelos XGBoost ficam no formato
 JSON nativo (`*.json`, sem pickle) e o `metadata.json` guarda o SHA-256 de todos os arquivos, as tentativas e as
@@ -128,7 +130,7 @@ versões das bibliotecas, inclusive xgboost. O `detector/model.joblib` continua 
 
 Versões, promoção e troca do modelo em uso: [`MODEL_MONITORING.md`](../docs/ml/MODEL_MONITORING.md).
 
-`publish`, `register` e `stream` entram na API com `API_USER` e `API_PASSWORD`, de um usuário operador. `publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
+`publish`, `register`, `stream` e `monitor` entram na API com `API_USER` e `API_PASSWORD`, de um usuário operador. `publish` sem API acessível, com timeout ou com resposta de erro termina com `Erro: ...` e código 1.
 
 ## Detecção contínua
 
@@ -145,6 +147,11 @@ Com `--artifacts PASTA`, segue a versão ativa da API (consultada a cada `--mode
 usá-la nas simulações novas, sem reiniciar; `--artifact` vale enquanto nenhuma estiver ativa
 ([`MODEL_MONITORING.md`](../docs/ml/MODEL_MONITORING.md#troca-sem-reiniciar-o-detector)). Funcionamento, garantias e limitações:
 [`STREAMING.md`](../docs/architecture/STREAMING.md).
+
+O detector envia a latência de inferência por versão à API a cada minuto e, com `--metrics-port`, serve `/metrics` no
+formato Prometheus (latência, medições, versão em uso, atraso por partição). `stream` e `monitor` dão sinal de vida à
+API a cada 15 s e, com `LOG_FORMAT=json`, escrevem uma linha JSON por registro
+([`OPERATIONS.md`](../docs/runbooks/OPERATIONS.md)).
 
 ## Testes
 

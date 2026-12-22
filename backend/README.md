@@ -100,6 +100,21 @@ contínuo usa, e guarda o histórico de quem promoveu, quando e por quê. Uma ú
 uma versão registrada, com dataset de treino, validação e política de risco, pode ser promovida. O backend guarda o
 registro, nunca o arquivo do artefato. Rotas e regras em [`MODEL_MONITORING.md`](../docs/ml/MODEL_MONITORING.md).
 
+O desempenho de cada versão também fica aqui, calculado pelo `network_analytics monitor` e enviado pela API:
+`/model-evaluations` (acertos contra o gabarito, por análise e escopo), `/inference-stats` (latência do detector),
+`/drift-reports` (PSI e KS contra o período de treino) e `GET /model-versions/{id}/performance` (o resumo).
+
+## Observabilidade
+
+| O quê | Onde |
+|---|---|
+| Logs | Texto por padrão; `LOG_FORMAT=json` para uma linha JSON por registro. Toda resposta traz `X-Request-ID`, e todo log da requisição leva o mesmo id |
+| Métricas | `GET /metrics` (formato Prometheus, sem autenticação, fora do OpenAPI): requisições por rota e, lidas do banco, versão ativa, F1, drift, latência de inferência e processos de fundo. Os consumidores servem as deles em `WORKER_METRICS_PORT` (0 desliga) |
+| Processos de fundo | `GET /workers`; o detector e o monitor dão sinal em `PUT /workers/{name}/heartbeat`, os consumidores gravam direto |
+| Prontidão | `GET /health/ready`: 503 só sem o banco; Kafka fora ou processo sem sinal há mais de `WORKER_STALE_SECONDS` dão `DEGRADED` |
+
+Detalhes e o que fazer em cada caso: [`OPERATIONS.md`](../docs/runbooks/OPERATIONS.md).
+
 ## Dashboard
 
 | Rota | Uso |
