@@ -159,6 +159,21 @@ services:
     depends_on: *worker-dependencies
     restart: unless-stopped
 
+  # Avalia cada analise concluida contra o gabarito da simulacao e mede o drift contra o periodo de treino do
+  # modelo (drift-reference.json, ao lado de cada artefato em /artifacts). So fala com a API.
+  monitor:
+    profiles: [detector]
+    build: ./analytics
+    command: ["monitor", "--artifacts", "/artifacts", "--api-url", "http://backend:8000/api/v1"]
+    environment:
+      <<: *api-credentials
+    volumes:
+      - ${DETECTOR_ARTIFACTS:-./analytics/artifacts}:/artifacts:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   kafka_data:
