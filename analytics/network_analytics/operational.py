@@ -268,6 +268,61 @@ def model_version(operational: Operational) -> dict:
     }
 
 
+DETECTOR_METRICS = (
+    "threshold",
+    "precision",
+    "recall",
+    "f1",
+    "average_precision",
+    "event_recall",
+    "median_delay_minutes",
+    "alerts",
+    "false_alerts",
+    "false_alerts_per_cell_day",
+)
+
+
+def registration_document(operational: Operational) -> dict:
+    """O que `register` envia: a identidade do artefato, o dataset de treino e as metricas da validacao.
+
+    Tudo vem do metadata.json, gravado no treino: registrar nao rele o dataset nem refaz a validacao.
+    """
+    trained = operational.metadata["risk_policy"]["version"]
+    if trained != POLICY["version"]:
+        raise AnalyticsError(
+            f"Artefato gerado com a política de risco {trained}, e este código aplica {POLICY['version']}. "
+            "Treine de novo"
+        )
+    detector = operational.detector.metadata
+    selected = detector["selected_detector"]
+    metrics = detector["validation"]["detectors"][selected]
+    approach = operational.metadata["approaches"][operational.selected]
+    training = operational.metadata["training"]
+    return {
+        **model_version(operational),
+        "training_dataset_sha256": dataset_sha256(training["sha256"]),
+        "training_simulation_run_id": training["simulation_run_id"],
+        "validation": {
+            "period": detector["periods"]["validation"],
+            "detector": {"name": selected}
+            | {k: _plain(metrics[k]) for k in DETECTOR_METRICS if k in metrics},
+            "classifier": {"name": operational.selected, "macro_f1": approach["validation_macro_f1"]},
+        },
+        "risk_policy_version": trained,
+    }
+
+
+def dataset_sha256(hashes: dict[str, str]) -> str:
+    """SHA-256 do dataset inteiro: o da lista 'hash  arquivo' ordenada pelo nome, como a do sha256sum."""
+    listing = "".join(f"{digest}  {name}\n" for name, digest in sorted(hashes.items()))
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def _plain(value):
+    """NaN (metrica sem valor, como o atraso sem eventos detectados) vira nulo: JSON nao tem NaN."""
+    return None if isinstance(value, float) and np.isnan(value) else value
+
+
 def reference_document(operational: Operational, cells) -> dict | None:
     """Valor esperado por hora local, para a faixa dos graficos. None se nenhuma celula esta na referencia."""
     reference = operational.detector.reference

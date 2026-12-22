@@ -24,11 +24,18 @@ from network_analytics.operational import (
     analyze_period,
     load_operational,
     reference_document,
+    registration_document,
     risk_check,
     train_classifier,
     write_analysis,
 )
-from network_analytics.publisher import load_analysis, publish, publish_reference
+from network_analytics.publisher import (
+    load_analysis,
+    promote_model,
+    publish,
+    publish_reference,
+    register_model,
+)
 from network_analytics.report import (
     format_alert,
     format_classification,
@@ -115,8 +122,36 @@ def _parser() -> argparse.ArgumentParser:
     )
     command.set_defaults(run=_publish)
 
-    command = commands.add_parser("stream", help="detecção contínua a partir do Kafka; roda até ser parado")
+    command = commands.add_parser(
+        "register", help="registra o artefato na API como versão candidata; com --promote, a torna ativa"
+    )
     command.add_argument("--artifact", type=Path, required=True, help="pasta gerada por train-classifier")
+    command.add_argument("--api-url", required=True, help="ex.: http://127.0.0.1:8001/api/v1")
+    command.add_argument("--promote", action="store_true", help="promove a versão a ativa depois do registro")
+    command.add_argument("--note", help="motivo da promoção, gravado no histórico")
+    command.add_argument("--timeout", type=float, default=60, help="segundos (padrão: %(default)s)")
+    command.set_defaults(run=_register)
+
+    command = commands.add_parser("stream", help="detecção contínua a partir do Kafka; roda até ser parado")
+    command.add_argument(
+        "--artifact",
+        type=Path,
+        required=True,
+        help="pasta gerada por train-classifier, usada enquanto não houver versão ativa disponível",
+    )
+    command.add_argument(
+        "--artifacts",
+        type=Path,
+        action="append",
+        default=[],
+        help="pasta com outros artefatos (ela e as subpastas), onde a versão ativa é procurada; pode repetir",
+    )
+    command.add_argument(
+        "--model-check-seconds",
+        type=float,
+        default=30,
+        help="intervalo da consulta à versão ativa; 0 desliga a troca (padrão: %(default)s)",
+    )
     command.add_argument("--api-url", required=True, help="de onde vêm período e células da simulação")
     command.add_argument("--state", type=Path, required=True, help="pasta do estado, usada ao reiniciar")
     command.add_argument(
@@ -290,12 +325,29 @@ def _reference(options: argparse.Namespace, document: dict) -> dict | None:
     return reference_document(operational, operational.detector.reference.cells)
 
 
+def _register(options: argparse.Namespace) -> None:
+    if options.note and not options.promote:
+        raise AnalyticsError("--note é o motivo da promoção: use com --promote")
+    operational = load_operational(options.artifact)
+    document = registration_document(operational)
+    with _client(options) as client:
+        status, model_id = register_model(document, client)
+        situation = "registrada como candidata" if status == 201 else "já estava registrada, sem alterações"
+        print(f"Versão {document['version']} ({operational.sha256[:12]}) {situation}: {model_id}")
+        if options.promote:
+            promoted = promote_model(model_id, options.note, client)
+            replaced = promoted["events"][-1]["details"].get("replaced")
+            print(f"Promovida a ativa{f', no lugar de {replaced}' if replaced else ''}")
+
+
 def _stream(options: argparse.Namespace) -> None:
     # So aqui: os outros comandos nao precisam do cliente do Kafka.
     from network_analytics.live import Options, run_stream
 
     if options.tolerance_minutes < 0:
         raise AnalyticsError("--tolerance-minutes não pode ser negativo")
+    if options.model_check_seconds < 0:
+        raise AnalyticsError("--model-check-seconds não pode ser negativo")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     stopping = threading.Event()
@@ -312,6 +364,8 @@ def _stream(options: argparse.Namespace) -> None:
                 group=options.group,
                 state=options.state,
                 tolerance=options.tolerance_minutes * MINUTE,
+                model_seconds=options.model_check_seconds,
             ),
             stopping,
+            options.artifacts,
         )

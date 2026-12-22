@@ -6,14 +6,19 @@ precisam chegar ao mesmo processo.
 Reinicio: o estado e gravado junto com os offsets que ele ja inclui. Ao voltar, o processo rele so o que veio
 depois. Os passos refeitos sao identicos, e o backend os reconhece. Sem estado, rele o topico inteiro e chega
 ao mesmo resultado.
+
+Modelo: cada simulacao e analisada do inicio ao fim com um unico artefato, o que estava em uso quando ela
+comecou. O processo consulta a versao ativa na API e, quando ela muda, passa a usa-la nas simulacoes novas,
+sem reiniciar. O artefato precisa estar nas pastas do detector: a API guarda o registro, nunca o arquivo.
 """
 
+import hashlib
 import json
 import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,17 +27,19 @@ import httpx
 import numpy as np
 from confluent_kafka import OFFSET_BEGINNING, Consumer, KafkaError, KafkaException, Producer, TopicPartition
 
+from network_analytics.artifact import METADATA
 from network_analytics.dataset import Manifest, _parse_instant
 from network_analytics.errors import AnalyticsError
-from network_analytics.operational import Operational, reference_document
-from network_analytics.publisher import publish_reference
+from network_analytics.operational import MODEL_NAME, Operational, load_operational, reference_document
+from network_analytics.publisher import active_model, publish_reference
 from network_analytics.streaming import RunDetector, check_supported, parse_event
 
 logger = logging.getLogger("network_analytics.stream")
 
 # Os mesmos nomes gravados pelo simulador na marca de fim.
 END_OF_STREAM = b"end-of-stream"
-STATE_FORMAT = 1
+# 2: cada simulacao guarda o SHA-256 do artefato dela. O formato 1, sem ele, ainda e lido.
+STATE_FORMAT = 2
 SAVE_SECONDS = 10
 REPORT_SECONDS = 30
 # Espera por uma particao ou celula muda antes de seguir sem ela, com o topico ja lido ate o fim.
@@ -50,6 +57,7 @@ class Options:
     group: str
     state: Path
     tolerance: int  # microssegundos
+    model_seconds: float = 30  # intervalo da consulta a versao ativa; 0 desliga a consulta
 
 
 class Simulations:
@@ -95,6 +103,48 @@ def manifest_from(simulation: dict[str, Any]) -> Manifest:
         ) from exc
 
 
+class Artifacts:
+    """Os artefatos operacionais que o detector pode abrir, pelo SHA-256 do metadata.json de cada um.
+
+    Procura em cada pasta dada e nas subpastas dela. Uma pasta copiada com o processo rodando e encontrada na
+    proxima procura. Os artefatos abertos ficam na memoria: uma simulacao em andamento pode precisar do dela.
+    """
+
+    def __init__(self, initial: Operational, folders: Sequence[Path] = ()) -> None:
+        self._loaded = {initial.sha256: initial}
+        self._folders = list(folders)
+        self._paths: dict[str, Path] = {}
+
+    def __call__(self, sha256: str) -> Operational | None:
+        """None se nenhuma pasta tem o artefato. AnalyticsError se ele existe e nao abre."""
+        if operational := self._loaded.get(sha256):
+            return operational
+        path = self._paths.get(sha256) or self._scan().get(sha256)
+        if path is None:
+            return None
+        operational = load_operational(path)
+        if operational.sha256 != sha256:  # trocado entre a procura e a abertura
+            self._paths.pop(sha256, None)
+            return None
+        self._loaded[sha256] = operational
+        return operational
+
+    def _scan(self) -> dict[str, Path]:
+        for root in self._folders:
+            folders = (
+                [root, *sorted(item for item in root.iterdir() if item.is_dir())] if root.is_dir() else []
+            )
+            for folder in folders:
+                try:
+                    content = (folder / METADATA).read_bytes()
+                    if json.loads(content).get("name") != MODEL_NAME:
+                        continue  # artefato so de deteccao, ou outro arquivo
+                except (OSError, ValueError, AttributeError):
+                    continue
+                self._paths[hashlib.sha256(content).hexdigest()] = folder
+        return self._paths
+
+
 class Router:
     """Separa as mensagens por simulacao e junta os passos que cada uma produz."""
 
@@ -103,11 +153,14 @@ class Router:
         operational: Operational,
         tolerance: int,
         find: Callable[[str], Manifest | None],
-        started: Callable[[Manifest], None] = lambda _: None,
+        started: Callable[[Manifest, Operational], None] = lambda *_: None,
+        artifacts: Callable[[str], Operational | None] | None = None,
     ) -> None:
         check_supported(operational)
+        # operational: o artefato das simulacoes novas. As em andamento guardam o delas.
         self.operational, self.tolerance, self._find = operational, tolerance, find
         self._started = started
+        self._artifacts = artifacts or Artifacts(operational)
         self.partitions: set[int] = set()
         self.offsets: dict[int, int] = {}
         self.runs: dict[str, RunDetector] = {}
@@ -140,14 +193,24 @@ class Router:
         try:
             if manifest := self._find(run_id):
                 run = self.runs[run_id] = RunDetector(self.operational, manifest, self.tolerance)
-                logger.info("Simulação %s: análise %s iniciada", run_id, run.analysis_id)
-                self._started(manifest)
+                logger.info(
+                    "Simulação %s: análise %s iniciada com o artefato %s",
+                    run_id,
+                    run.analysis_id,
+                    self.operational.sha256[:12],
+                )
+                self._started(manifest, self.operational)
                 return run
         except AnalyticsError as exc:
             reason = str(exc)
         logger.warning("Simulação %s ignorada: %s", run_id, reason)
         self._unknown[run_id] = time.monotonic() + UNKNOWN_SECONDS
         return None
+
+    def use(self, operational: Operational) -> None:
+        """Troca o artefato das simulacoes que comecarem daqui em diante."""
+        check_supported(operational)
+        self.operational = operational
 
     def advance(self, *, caught_up: bool) -> list[tuple[str, dict]]:
         """(id da analise, mensagem) de tudo o que ja da para avaliar."""
@@ -178,7 +241,7 @@ class Router:
         arrays, runs = {}, []
         for position, run in enumerate(self.runs.values()):
             meta, content = run.save()
-            runs.append(meta)
+            runs.append(meta | {"artifact_sha256": run.operational.sha256})
             arrays |= {f"{position}/{name}": value for name, value in content.items()}
         meta = {
             "format": STATE_FORMAT,
@@ -203,39 +266,109 @@ class Router:
             with np.load(path, allow_pickle=False) as file:
                 meta = json.loads(str(file["meta"]))
                 arrays = {name: file[name] for name in file.files if name != "meta"}
-            if meta["format"] != STATE_FORMAT or meta["artifact_sha256"] != self.operational.sha256:
-                logger.warning(
-                    "Estado de outro artefato ou versão descartado: o tópico será relido do início"
-                )
+            if meta["format"] not in (1, STATE_FORMAT):
+                logger.warning("Estado de outra versão descartado: o tópico será relido do início")
                 return False
+            runs = {}
             for position, content in enumerate(meta["runs"]):
+                sha256 = content.get("artifact_sha256", meta["artifact_sha256"])
+                if (operational := self._artifacts(sha256)) is None:
+                    logger.warning(
+                        "Estado descartado: o artefato %s, de uma simulação em andamento, não está nas "
+                        "pastas do detector. O tópico será relido do início",
+                        sha256[:12],
+                    )
+                    return False
                 prefix = f"{position}/"
                 own = {name.removeprefix(prefix): a for name, a in arrays.items() if name.startswith(prefix)}
-                run = RunDetector.load(self.operational, self.tolerance, content, own)
-                self.runs[run.manifest.simulation_run_id] = run
+                run = RunDetector.load(operational, self.tolerance, content, own)
+                runs[run.manifest.simulation_run_id] = run
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise AnalyticsError(f"{path}: estado ilegível ({exc!r}). Apague-o para reler o tópico") from exc
+        self.runs = runs
         self.offsets = {int(partition): offset for partition, offset in meta["offsets"]}
         self.invalid, self.closed = meta["invalid"], meta["closed"]
         return True
 
 
-def run_stream(
-    operational: Operational, client: httpx.Client, options: Options, stopping: threading.Event
-) -> None:
-    """Roda ate `stopping`. O estado e gravado na saida, e nenhuma avaliacao fica pela metade."""
+class ActiveModel:
+    """Acompanha a versao ativa na API e a entrega ao Router, sem reiniciar o processo.
 
-    def started(manifest: Manifest) -> None:
+    Sem versao ativa, ou com a API fora do ar, segue com o artefato em uso. Se a versao ativa nao esta nas
+    pastas do detector, ou nao abre, avisa uma vez e tambem segue: parar a deteccao seria pior.
+    """
+
+    def __init__(self, router: Router, artifacts: Artifacts, client: httpx.Client, seconds: float) -> None:
+        self._router, self._artifacts, self._client, self._seconds = router, artifacts, client, seconds
+        self._next = 0.0
+        self._refused: str | None = None
+
+    def check(self) -> None:
+        now = time.monotonic()
+        if self._seconds <= 0 or now < self._next:
+            return
+        self._next = now + self._seconds
+        try:
+            active = active_model(self._client)
+        except AnalyticsError as exc:
+            logger.warning("Versão ativa não consultada, segue a atual: %s", exc)
+            return
+        current = self._router.operational.sha256
+        if active is None or active["artifact_sha256"] == current:
+            return
+        sha256 = active["artifact_sha256"]
+        try:
+            operational = self._artifacts(sha256)
+            if operational is None:
+                raise AnalyticsError("o artefato não está nas pastas do detector (--artifacts)")
+            self._router.use(operational)
+        except AnalyticsError as exc:
+            if self._refused != sha256:
+                logger.error(
+                    "Versão ativa %s (%s) não usada: %s. Segue o artefato %s",
+                    active["version"],
+                    sha256[:12],
+                    exc,
+                    current[:12],
+                )
+                self._refused = sha256
+            return
+        self._refused = None
+        logger.info(
+            "Modelo trocado: %s para a versão %s (%s), nas simulações que começarem daqui em diante",
+            current[:12],
+            active["version"],
+            sha256[:12],
+        )
+
+
+def run_stream(
+    operational: Operational,
+    client: httpx.Client,
+    options: Options,
+    stopping: threading.Event,
+    folders: Sequence[Path] = (),
+) -> None:
+    """Roda ate `stopping`. O estado e gravado na saida, e nenhuma avaliacao fica pela metade.
+
+    operational: o artefato usado enquanto nenhuma versao ativa estiver disponivel. folders: onde procurar os
+    outros artefatos, pelo SHA-256 que a API informa.
+    """
+
+    def started(manifest: Manifest, used: Operational) -> None:
         # So alimenta os graficos: uma falha aqui nao pode parar a deteccao.
         try:
-            if document := reference_document(operational, manifest.cells):
+            if document := reference_document(used, manifest.cells):
                 publish_reference(document, client)
         except AnalyticsError as exc:
             logger.warning("Faixa esperada não publicada: %s", exc)
 
-    router = Router(operational, options.tolerance, Simulations(client, stopping), started)
+    artifacts = Artifacts(operational, folders)
+    router = Router(operational, options.tolerance, Simulations(client, stopping), started, artifacts)
     path = options.state / "state.npz"
     resumed = router.load(path)
+    model = ActiveModel(router, artifacts, client, options.model_seconds)
+    model.check()
     consumer = Consumer(
         {
             "bootstrap.servers": options.servers,
@@ -264,14 +397,16 @@ def run_stream(
             ]
         )
         logger.info("Consumindo %s %s", options.metrics_topic, "do estado salvo" if resumed else "do início")
-        _loop(router, consumer, producer, options, path, stopping)
+        _loop(router, consumer, producer, options, path, stopping, model)
     except KafkaException as exc:
         raise AnalyticsError(f"Falha no Kafka: {exc.args[0].str()}") from exc
     finally:
         consumer.close()
 
 
-def _loop(router: Router, consumer, producer, options: Options, path: Path, stopping) -> None:
+def _loop(
+    router: Router, consumer, producer, options: Options, path: Path, stopping, model: ActiveModel
+) -> None:
     at_end: set[int] = set()
     saved = reported = time.monotonic()
     dirty = False
@@ -297,6 +432,7 @@ def _loop(router: Router, consumer, producer, options: Options, path: Path, stop
                 # Parar durante uma consulta a API pode ter pulado um evento: vale o estado anterior.
                 return
         _send(producer, options.results_topic, router.advance(caught_up=at_end >= router.partitions))
+        model.check()
         now = time.monotonic()
         if dirty and now - saved >= SAVE_SECONDS:
             _save(router, consumer, options, path)

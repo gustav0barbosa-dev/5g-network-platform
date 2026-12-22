@@ -1,4 +1,4 @@
-"""Envia analysis.json para a API. O id da analise e deterministico: reenviar o mesmo arquivo e seguro."""
+"""Envia analysis.json e o registro de modelos para a API. Reenviar o mesmo conteudo e seguro."""
 
 import json
 from pathlib import Path
@@ -34,7 +34,31 @@ def publish_reference(document: dict[str, Any], client: httpx.Client) -> int:
     return _send(client, "PUT", "/seasonal-references", document)
 
 
+def register_model(document: dict[str, Any], client: httpx.Client) -> tuple[int, str]:
+    """Registra o artefato como candidato. (201, id) se novo; (200, id) se ja estava registrado igual."""
+    response = _request(client, "POST", "/model-versions", document)
+    return response.status_code, response.json()["id"]
+
+
+def promote_model(model_id: str, note: str | None, client: httpx.Client) -> dict[str, Any]:
+    """Torna a versao ativa. O detector continuo passa a usa-la nas simulacoes que comecarem depois."""
+    body = {"note": note} if note else {}
+    return _request(client, "POST", f"/model-versions/{model_id}/promote", body).json()
+
+
+def active_model(client: httpx.Client) -> dict[str, Any] | None:
+    """A versao ativa, ou None se nenhuma foi promovida."""
+    response = _request(client, "GET", "/model-versions/active", None, missing_ok=True)
+    return None if response.status_code == 404 else response.json()
+
+
 def _send(client: httpx.Client, method: str, path: str, document: dict[str, Any]) -> int:
+    return _request(client, method, path, document).status_code
+
+
+def _request(
+    client: httpx.Client, method: str, path: str, document: dict[str, Any] | None, *, missing_ok: bool = False
+) -> httpx.Response:
     where = f"{method} {path}"
     try:
         response = client.request(method, path, json=document)
@@ -45,9 +69,9 @@ def _send(client: httpx.Client, method: str, path: str, document: dict[str, Any]
         ) from exc
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise AnalyticsError(f"Não foi possível acessar a API em {client.base_url}: {exc}") from exc
-    if not response.is_success:
+    if not response.is_success and not (missing_ok and response.status_code == 404):
         raise AnalyticsError(f"A API respondeu {response.status_code} em {where}: {_error_text(response)}")
-    return response.status_code
+    return response
 
 
 def _error_text(response: httpx.Response) -> str:
