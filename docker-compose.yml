@@ -134,15 +134,27 @@ services:
 
   # Precisa de um artefato treinado em analytics/artifacts/operational, que nao vem no repositorio. Por isso fica
   # em um perfil a parte: docker compose --profile detector up -d
+  # A versao ativa (network_analytics register --promote) e procurada em /artifacts, pelo SHA-256; enquanto
+  # nenhuma estiver disponivel, vale /artifact. A troca vale para as simulacoes novas, sem reiniciar.
   detector:
     profiles: [detector]
     build: ./analytics
-    command: ["stream", "--artifact", "/artifact", "--api-url", "http://backend:8000/api/v1", "--state", "/state"]
+    command:
+      - stream
+      - --artifact
+      - /artifact
+      - --artifacts
+      - /artifacts
+      - --api-url
+      - http://backend:8000/api/v1
+      - --state
+      - /state
     environment:
       <<: *api-credentials
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     volumes:
       - ${DETECTOR_ARTIFACT:-./analytics/artifacts/operational}:/artifact:ro
+      - ${DETECTOR_ARTIFACTS:-./analytics/artifacts}:/artifacts:ro
       - detector_state:/state
     depends_on: *worker-dependencies
     restart: unless-stopped
