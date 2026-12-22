@@ -3,7 +3,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -49,12 +49,80 @@ class AnalysisStatus(StrEnum):
     COMPLETED = "completed"
 
 
+class ModelStatus(StrEnum):
+    CANDIDATE = "candidate"
+    ACTIVE = "active"
+    RETIRED = "retired"
+
+
 class ModelVersion(EntityMixin, Base):
+    """Um artefato operacional, pelo SHA-256 do metadata.json dele.
+
+    A linha nasce candidata, por `network_analytics register` ou pela primeira analise que a usa.
+    So uma versao registrada (com dataset de treino, metricas de validacao e politica de risco) pode ser
+    promovida.
+    """
+
     __tablename__ = "model_versions"
+    __table_args__ = (
+        CheckConstraint(
+            "(registered_at IS NULL) = (training_dataset_sha256 IS NULL)"
+            " AND (registered_at IS NULL) = (training_simulation_run_id IS NULL)"
+            " AND (registered_at IS NULL) = (validation IS NULL)"
+            " AND (registered_at IS NULL) = (risk_policy_version IS NULL)",
+            name="registration_complete",
+        ),
+        CheckConstraint("status = 'candidate' OR registered_at IS NOT NULL", name="registered_before_use"),
+        # Um unico modelo ativo, garantido pelo banco.
+        Index(
+            "uq_model_versions_one_active",
+            text("(true)"),
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String(100))
     version: Mapped[str] = mapped_column(String(50))
     artifact_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    status: Mapped[ModelStatus] = mapped_column(
+        string_enum(ModelStatus, "status"),
+        default=ModelStatus.CANDIDATE,
+        server_default=ModelStatus.CANDIDATE,
+    )
+    # SHA-256 da lista "hash  arquivo" dos arquivos do dataset de treino, ordenada, como a do sha256sum.
+    training_dataset_sha256: Mapped[str | None] = mapped_column(String(64))
+    training_simulation_run_id: Mapped[uuid.UUID | None]
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    risk_policy_version: Mapped[str | None] = mapped_column(String(20))
+    registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ModelEventType(StrEnum):
+    REGISTERED = "registered"
+    PROMOTED = "promoted"
+    RETIRED = "retired"
+
+
+class ModelVersionEvent(EntityMixin, Base):
+    """Historico de cada versao. occurred_at e o tempo real do servidor."""
+
+    __tablename__ = "model_version_events"
+    __table_args__ = (
+        UniqueConstraint("model_version_id", "sequence"),
+        CheckConstraint("sequence >= 1", name="sequence"),
+        Index(None, "occurred_at"),
+    )
+
+    model_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("model_versions.id", ondelete="CASCADE"))
+    sequence: Mapped[int]
+    event_type: Mapped[ModelEventType] = mapped_column(string_enum(ModelEventType, "event_type"))
+    from_status: Mapped[ModelStatus | None] = mapped_column(string_enum(ModelStatus, "from_status"))
+    to_status: Mapped[ModelStatus] = mapped_column(string_enum(ModelStatus, "to_status"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    username: Mapped[str] = mapped_column(String(50))
+    note: Mapped[str | None] = mapped_column(Text)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB)
 
 

@@ -623,6 +623,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar versões, mais recentes primeiro */
+        get: operations["list_models_api_v1_model_versions_get"];
+        put?: never;
+        /**
+         * Registrar uma versão de modelo como candidata
+         * @description Recebe o que `network_analytics register` lê do artefato. Reenviar o mesmo conteúdo não altera nada.
+         */
+        post: operations["register_model_api_v1_model_versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A versão ativa, que o detector contínuo usa nas simulações novas */
+        get: operations["get_active_api_v1_model_versions_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registros e promoções, mais recentes primeiro */
+        get: operations["list_history_api_v1_model_versions_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Versão com o histórico */
+        get: operations["get_model_api_v1_model_versions__model_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/{model_id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promover a ativa; a ativa anterior é aposentada */
+        post: operations["promote_api_v1_model_versions__model_id__promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-versions/{model_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Aposentar uma candidata */
+        post: operations["retire_api_v1_model_versions__model_id__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1378,6 +1484,51 @@ export interface components {
          * @enum {string}
          */
         MetricSource: "simulator" | "batch";
+        /**
+         * ModelEventType
+         * @enum {string}
+         */
+        ModelEventType: "registered" | "promoted" | "retired";
+        /** ModelHistoryEntry */
+        ModelHistoryEntry: {
+            /** Sequence */
+            sequence: number;
+            event_type: components["schemas"]["ModelEventType"];
+            from_status: components["schemas"]["ModelStatus"] | null;
+            to_status: components["schemas"]["ModelStatus"];
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Username */
+            username: string;
+            /** Note */
+            note: string | null;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /**
+             * Model Version Id
+             * Format: uuid
+             */
+            model_version_id: string;
+            /** Version */
+            version: string;
+            /** Artifact Sha256 */
+            artifact_sha256: string;
+        };
+        /**
+         * ModelStatus
+         * @enum {string}
+         */
+        ModelStatus: "candidate" | "active" | "retired";
+        /** ModelStatusChange */
+        ModelStatusChange: {
+            /** Note */
+            note?: string | null;
+        };
         /** ModelVersionCreate */
         ModelVersionCreate: {
             /** Name */
@@ -1386,6 +1537,68 @@ export interface components {
             version: string;
             /** Artifact Sha256 */
             artifact_sha256: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /** ModelVersionDetail */
+        ModelVersionDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Artifact Sha256 */
+            artifact_sha256: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            status: components["schemas"]["ModelStatus"];
+            /**
+             * Training Dataset Sha256
+             * @description Nulo enquanto a versão não foi registrada
+             */
+            training_dataset_sha256: string | null;
+            /** Training Simulation Run Id */
+            training_simulation_run_id: string | null;
+            /** Validation */
+            validation: {
+                [key: string]: unknown;
+            } | null;
+            /** Risk Policy Version */
+            risk_policy_version: string | null;
+            /** Registered At */
+            registered_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Events */
+            events: components["schemas"]["ModelVersionEventRead"][];
+        };
+        /** ModelVersionEventRead */
+        ModelVersionEventRead: {
+            /** Sequence */
+            sequence: number;
+            event_type: components["schemas"]["ModelEventType"];
+            from_status: components["schemas"]["ModelStatus"] | null;
+            to_status: components["schemas"]["ModelStatus"];
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Username */
+            username: string;
+            /** Note */
+            note: string | null;
             /** Details */
             details: {
                 [key: string]: unknown;
@@ -1408,6 +1621,81 @@ export interface components {
             details: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * ModelVersionRegister
+         * @description O que `network_analytics register` envia: a identidade do artefato e de onde ele veio.
+         */
+        ModelVersionRegister: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Artifact Sha256 */
+            artifact_sha256: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /**
+             * Training Dataset Sha256
+             * @description SHA-256 da lista ordenada 'hash  arquivo' do dataset de treino, como a do sha256sum
+             */
+            training_dataset_sha256: string;
+            /**
+             * Training Simulation Run Id
+             * Format: uuid
+             * @description A simulação que gerou o dataset de treino
+             */
+            training_simulation_run_id: string;
+            /**
+             * Validation
+             * @description Métricas do detector e do classificador na validação
+             */
+            validation: {
+                [key: string]: unknown;
+            };
+            /** Risk Policy Version */
+            risk_policy_version: string;
+        };
+        /** ModelVersionSummary */
+        ModelVersionSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Artifact Sha256 */
+            artifact_sha256: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            status: components["schemas"]["ModelStatus"];
+            /**
+             * Training Dataset Sha256
+             * @description Nulo enquanto a versão não foi registrada
+             */
+            training_dataset_sha256: string | null;
+            /** Training Simulation Run Id */
+            training_simulation_run_id: string | null;
+            /** Validation */
+            validation: {
+                [key: string]: unknown;
+            } | null;
+            /** Risk Policy Version */
+            risk_policy_version: string | null;
+            /** Registered At */
+            registered_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** Overview */
         Overview: {
@@ -3326,6 +3614,262 @@ export interface operations {
                 };
             };
             /** @description A sessão já terminou: o simulador deve parar */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_v1_model_versions_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ModelStatus"] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_model_api_v1_model_versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelVersionRegister"];
+            };
+        };
+        responses: {
+            /** @description Já registrada, com a mesma origem e validação */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description O mesmo artefato já existe com outro conteúdo */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_active_api_v1_model_versions_active_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionDetail"];
+                };
+            };
+            /** @description Nenhuma versão foi promovida ainda */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_history_api_v1_model_versions_history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelHistoryEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_api_v1_model_versions__model_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promote_api_v1_model_versions__model_id__promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionDetail"];
+                };
+            };
+            /** @description Versão não registrada ou já ativa */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retire_api_v1_model_versions__model_id__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelStatusChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelVersionDetail"];
+                };
+            };
+            /** @description A versão é a ativa ou já está aposentada */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -32,6 +32,7 @@ from app.modules.analyses.schemas import (
     AssessmentRead,
     ExplanationCreate,
     ExplanationRead,
+    ModelVersionCreate,
     ModelVersionRead,
 )
 from app.modules.cells.models import Cell
@@ -103,8 +104,14 @@ def _content_sha256(data: AnalysisCreate) -> str:
 
 
 def ensure_model_version(session: Session, data: AnalysisCreate) -> uuid.UUID:
-    """Uma linha por SHA-256 de artefato. Com o mesmo SHA-256 em outra transacao, o INSERT espera por ela."""
-    model = data.model_version
+    return insert_model_version(session, data.model_version)
+
+
+def insert_model_version(session: Session, model: ModelVersionCreate) -> uuid.UUID:
+    """Uma linha por SHA-256 de artefato. Com o mesmo SHA-256 em outra transacao, o INSERT espera por ela.
+
+    Uma versao nova nasce candidata: usar um artefato em uma analise nao o torna ativo.
+    """
     session.execute(
         pg_insert(ModelVersion.__table__)
         .values(id=uuid.uuid4(), **model.model_dump())
